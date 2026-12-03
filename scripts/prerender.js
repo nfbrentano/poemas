@@ -195,7 +195,7 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); font-weight: 400; lin
 button { cursor: pointer; font-family: var(--font-ui); font-size: var(--btn-font-size); border: none; background: none; transition: all var(--transition-fast); }
 .container { max-width: var(--container-main); margin: 0 auto; padding: 0 var(--space-lg); width: 100%; }
 .header-container { max-width: 1200px; margin: 0 auto; padding: 0 var(--space-lg); display: flex; justify-content: space-between; align-items: center; width: 100%; }
-.site-content { min-height: 80vh; padding-top: var(--header-height); }
+.site-content { min-height: 80vh; padding-top: var(--space-sm); }
 .site-header {
   position: fixed; top: 0; left: 0; right: 0; height: var(--header-height);
   background: var(--header-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -205,7 +205,7 @@ button { cursor: pointer; font-family: var(--font-ui); font-size: var(--btn-font
 .site-header .logo { font-family: var(--font-display); font-size: 1.4rem; font-weight: 400; letter-spacing: -0.01em; color: var(--text-primary); }
 .main-nav { display: flex; align-items: center; }
 .main-nav ul { display: flex; list-style: none; gap: var(--space-lg); }
-.poem-container { max-width: var(--container-poetry); margin: 0 auto; padding: var(--space-2xl) 0 var(--space-3xl); min-height: calc(100vh - var(--header-height)); }
+.poem-container { max-width: var(--container-poetry); margin: 0 auto; padding: 0 0 var(--space-xl); min-height: calc(100vh - var(--header-height)); }
 .single-poem header { text-align: center; margin-bottom: var(--space-2xl); }
 .single-poem header h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin-bottom: var(--space-sm); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; }
 .poem-meta { display: flex; justify-content: center; align-items: center; gap: var(--space-sm); color: var(--text-secondary); font-size: 0.9rem; font-family: var(--font-ui); margin-bottom: var(--space-md); }
@@ -221,7 +221,8 @@ button { cursor: pointer; font-family: var(--font-ui); font-size: var(--btn-font
 .footer-grid { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-md); }
 .footer-social { display: flex; align-items: center; gap: var(--space-sm); }
 .site-header { display: none !important; }
-.mobile-brand, .bottom-sheet-overlay, .bottom-sheet { display: none; }
+.mobile-brand { text-align: center; padding: var(--space-sm) var(--space-md) 0 var(--space-md); font-family: var(--font-display); font-size: 0.9rem; text-transform: uppercase; letter-spacing: 2px; color: var(--text-muted); }
+.bottom-sheet-overlay, .bottom-sheet { display: none; }
 .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; height: 56px; background: var(--bg-elevated); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--border-subtle); display: flex; justify-content: center; align-items: center; z-index: var(--z-nav, 500); }
 .bottom-nav-inner { display: flex; width: 100%; max-width: 680px; height: 100%; margin: 0 auto; align-items: center; justify-content: space-around; }
 .bottom-nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.65rem; color: var(--text-muted); gap: 4px; text-decoration: none; }
@@ -237,8 +238,7 @@ button { cursor: pointer; font-family: var(--font-ui); font-size: var(--btn-font
 .most-read-title { font-family: var(--font-display); font-size: clamp(1.1rem, 1rem + 1vw, 1.35rem); color: var(--text-primary); min-inline-size: 0; }
 @media (max-width: 768px) {
   .site-header { display: none !important; }
-  .mobile-brand { display: block; text-align: center; padding: var(--space-md) 0; font-family: var(--font-display); font-size: 1.2rem; }
-  .site-content { padding-top: var(--space-md); padding-bottom: 70px; }
+  .site-content { padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-xs)); padding-bottom: 70px; }
   .home-hero { padding: var(--space-lg) 0 var(--space-md); }
   .home-title { font-size: 1.6rem; }
   .home-description { font-size: 0.95rem; padding: 0 var(--space-sm); }
@@ -259,7 +259,8 @@ function renderBaseLayout({ mainContent = '', dataPrerendered = '' }) {
   return renderBaseShell({
     mainContentHtml: mainContent,
     mainAttrs,
-    baseUrl: '/'
+    baseUrl: '/',
+    hideMobileBrand: dataPrerendered === '/'
   });
 }
 

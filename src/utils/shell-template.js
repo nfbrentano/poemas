@@ -170,7 +170,8 @@ export function renderBaseShell({
   mainContentHtml = '',
   mainAttrs = '',
   baseUrl = '/',
-  currentYear = new Date().getFullYear()
+  currentYear = new Date().getFullYear(),
+  hideMobileBrand = false
 } = {}) {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const hHtml = headerHtml !== undefined ? headerHtml : renderHeaderHtml(base);
@@ -178,7 +179,7 @@ export function renderBaseShell({
   return `
   ${hHtml}
   ${oHtml}
-  <div id="mobile-brand" class="mobile-brand"><a href="${base}" data-link>Natanael Fernando Gatti Brentano</a></div>
+  <div id="mobile-brand" class="mobile-brand"${hideMobileBrand ? ' style="display: none;"' : ''}><a href="${base}" data-link>Natanael Fernando Gatti Brentano</a></div>
   <main id="main-content" class="site-content container"${mainAttrs ? ` ${mainAttrs}` : ''}>
     ${mainContentHtml}
   </main>

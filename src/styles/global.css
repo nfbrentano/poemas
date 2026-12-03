@@ -173,14 +173,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 .site-content {
   flex: 1;
-  padding: var(--space-2xl) 0 calc(var(--space-2xl) + 56px + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-sm) 0 calc(var(--space-2xl) + 56px + env(safe-area-inset-bottom, 0px));
   min-height: calc(100vh - var(--header-height));
   min-height: calc(100dvh - var(--header-height));
 }
 
 @media (max-width: 768px) {
   .site-content {
-    padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-xl)) !important;
+    padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-xs)) !important;
     padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--space-xl)) !important;
     min-height: 100vh;
     min-height: 100dvh;

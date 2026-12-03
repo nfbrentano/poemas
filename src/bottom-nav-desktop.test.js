@@ -184,4 +184,15 @@ describe('Barra de navegação inferior (Bottom Nav) e Cabeçalho no Desktop (SD
     // .site-header com display: none !important
     expect(globalCss).toMatch(/\.site-header\s*\{[^}]*display:\s*none\s*!important/);
   });
+
+  it('mantém espaçamento reduzido entre #mobile-brand no topo e o breadcrumb (.site-content e .poem-container sem padding-top legado de 100px/64px)', () => {
+    const globalCss = fs.readFileSync(path.resolve(__dirname, 'styles/global.css'), 'utf8');
+    const componentsCss = fs.readFileSync(path.resolve(__dirname, 'styles/components.css'), 'utf8');
+    const prerenderJs = fs.readFileSync(path.resolve(__dirname, '../scripts/prerender.js'), 'utf8');
+
+    expect(globalCss).toMatch(/\.site-content\s*\{[^}]*padding:\s*var\(--space-sm\)\s+0/);
+    expect(componentsCss).toMatch(/\.poem-container\s*\{[^}]*padding-top:\s*0/);
+    expect(prerenderJs).not.toContain('.site-content { min-height: 80vh; padding-top: var(--header-height); }');
+    expect(prerenderJs).not.toContain('padding: var(--space-2xl) 0 var(--space-3xl)');
+  });
 });
