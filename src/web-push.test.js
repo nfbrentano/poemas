@@ -186,7 +186,18 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
         },
       });
       const webPush = { setVapidDetails: vi.fn(), sendNotification: vi.fn() };
-      const adminAuth = { uid: 'admin-1', token: { email: 'nfgbrentano@gmail.com' } };
+      const adminAuth = { uid: 'admin-1', token: { email: 'nfgbrentano@gmail.com', email_verified: true } };
+
+      await expect(
+        handleSendPushLogic({
+          auth: { uid: 'admin-unverified', token: { email: 'nfgbrentano@gmail.com', email_verified: false } },
+          data: { poemId: 'draft-1' },
+          dbInstance,
+          webPush,
+          vapidPublicKey: 'pub',
+          vapidPrivateKey: 'priv',
+        })
+      ).rejects.toMatchObject({ code: 'permission-denied' });
 
       await expect(
         handleSendPushLogic({
@@ -273,22 +284,22 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
         subscriptions: [
           {
             id: 'sub-1',
-            subscription: { endpoint: 'https://push.example/1', keys: { p256dh: 'a', auth: 'b' } },
+            subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/1', keys: { p256dh: 'a', auth: 'b' } },
             deleteSpy: delValid1,
           },
           {
             id: 'sub-2',
-            subscription: { endpoint: 'https://push.example/2', keys: { p256dh: 'c', auth: 'd' } },
+            subscription: { endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/2', keys: { p256dh: 'c', auth: 'd' } },
             deleteSpy: delValid2,
           },
           {
             id: 'sub-410',
-            subscription: { endpoint: 'https://push.example/410', keys: { p256dh: 'e', auth: 'f' } },
+            subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/410', keys: { p256dh: 'e', auth: 'f' } },
             deleteSpy: delExpired410,
           },
           {
             id: 'sub-404',
-            subscription: { endpoint: 'https://push.example/404', keys: { p256dh: 'g', auth: 'h' } },
+            subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/404', keys: { p256dh: 'g', auth: 'h' } },
             deleteSpy: delExpired404,
           },
         ],
@@ -377,7 +388,7 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
 
       await expect(
         handleSendPushLogic({
-          auth: { uid: 'admin', token: { email: 'natanaelfernando@outlook.com' } },
+          auth: { uid: 'admin', token: { email: 'natanaelfernando@outlook.com', email_verified: true } },
           data: { poemId: 'poem-1' },
           dbInstance,
           webPush,
@@ -405,7 +416,7 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
         subscriptions: [
           {
             id: 'sub-500',
-            subscription: { endpoint: 'https://push.example/err', keys: { p256dh: 'x', auth: 'y' } },
+            subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/err', keys: { p256dh: 'x', auth: 'y' } },
           },
         ],
       });
@@ -420,7 +431,7 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
       };
 
       const res = await handleSendPushLogic({
-        auth: { uid: 'admin', token: { email: 'nfgbrentano@gmail.com' } },
+        auth: { uid: 'admin', token: { email: 'nfgbrentano@gmail.com', email_verified: true } },
         data: { poemId: 'poem-1' },
         dbInstance,
         webPush,
@@ -526,6 +537,44 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
       });
       await clickPromise;
       expect(closedEnv.openWindow).toHaveBeenLastCalledWith('/');
+
+      // Bloqueia URL externa (cross-origin) em notificationclick e faz fallback seguro para '/'
+      closedEnv.listeners.notificationclick({
+        notification: { data: { url: 'https://evil.example/phishing' }, close: vi.fn() },
+        waitUntil: (p) => { clickPromise = p; },
+      });
+      await clickPromise;
+      expect(closedEnv.openWindow).toHaveBeenLastCalledWith('/');
+    });
+
+    it('bloqueia endpoints Web Push não autorizados (anti-SSRF) em handleSendPushLogic', async () => {
+      const { dbInstance } = createFirestoreMock({
+        poems: {
+          'poem-1': { title: 'Obra', slug: 'obra', status: 'published', content: 'Verso' },
+        },
+        subscriptions: [
+          {
+            id: 'sub-ssrf',
+            subscription: { endpoint: 'https://169.254.169.254/latest/meta-data', keys: { p256dh: 'x', auth: 'y' } },
+          },
+        ],
+      });
+      const webPush = { setVapidDetails: vi.fn(), sendNotification: vi.fn() };
+      const logErrorFn = vi.fn(async () => {});
+
+      const res = await handleSendPushLogic({
+        auth: { uid: 'admin', token: { admin: true } },
+        data: { poemId: 'poem-1' },
+        dbInstance,
+        webPush,
+        vapidPublicKey: 'pub',
+        vapidPrivateKey: 'priv',
+        logErrorFn,
+      });
+
+      expect(webPush.sendNotification).not.toHaveBeenCalled();
+      expect(res.sent).toBe(0);
+      expect(res.failed).toBe(1);
     });
   });
 

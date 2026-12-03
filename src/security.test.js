@@ -285,3 +285,58 @@ describe('Remoção de resquícios do backend legado e Integridade da CSP (SDD 2
     expect(fs.existsSync(legacyDir)).toBe(false);
   });
 });
+
+describe('Hardening de CSP, sanitizeUrl, Router e Dashboard (Auditoria de Segurança)', () => {
+  it('CSP em index.html não usa unsafe-inline em script-src e define object-src none e base-uri self', async () => {
+    const crypto = await import('node:crypto');
+    const indexPath = path.resolve(process.cwd(), 'index.html');
+    const html = fs.readFileSync(indexPath, 'utf-8');
+    const cspMatch = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
+    expect(cspMatch).not.toBeNull();
+    const csp = cspMatch[1];
+
+    const scriptSrcMatch = csp.match(/script-src\s+([^;]+)/);
+    expect(scriptSrcMatch).not.toBeNull();
+    expect(scriptSrcMatch[1]).not.toContain("'unsafe-inline'");
+
+    const clarityMatch = html.match(/<!-- Clarity tracking code[^>]*-->\s*<script>([\s\S]*?)<\/script>/);
+    expect(clarityMatch).not.toBeNull();
+    const expectedHash = `'sha256-${crypto.createHash('sha256').update(clarityMatch[1], 'utf8').digest('base64')}'`;
+    expect(scriptSrcMatch[1]).toContain(expectedHash);
+
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("base-uri 'self'");
+  });
+
+  it('sanitizeUrl bloqueia data:image/svg+xml e mantém formatos raster seguros', async () => {
+    const { sanitizeUrl } = await import('./utils/html.js');
+    expect(sanitizeUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')).toBe('');
+    expect(sanitizeUrl('data:image/png;base64,iVBORw0KGgo=')).toBe('data:image/png;base64,iVBORw0KGgo=');
+  });
+
+  it('initRouter ignora ?redirect= externo ou malformado sem lançar exceção', async () => {
+    const { initRouter } = await import('./router.js');
+    document.body.innerHTML = '<div id="main-content"></div><div id="route-announcer"></div>';
+    delete window.location;
+    window.location = new URL('https://nfgbrentano.art.br/?redirect=https://evil.com/phish');
+    expect(() => initRouter()).not.toThrow();
+
+    window.location = new URL('https://nfgbrentano.art.br/?redirect=//evil.com/phish');
+    expect(() => initRouter()).not.toThrow();
+
+    window.location = new URL('https://nfgbrentano.art.br/?redirect=%E0%A4%A');
+    expect(() => initRouter()).not.toThrow();
+  });
+
+  it('functions/index.js restringe unsubscribeNewsletter ao método POST e valida targetEmail', () => {
+    const indexSource = fs.readFileSync(path.resolve(process.cwd(), 'functions/index.js'), 'utf-8');
+    const unsubStart = indexSource.indexOf('exports.unsubscribeNewsletter = onRequest(');
+    const unsubBlock = indexSource.slice(unsubStart, indexSource.indexOf('exports.sendNewsletter', unsubStart));
+    expect(unsubBlock).toContain('req.method !== "POST"');
+    expect(unsubBlock).not.toContain('req.query?.token');
+
+    const sendStart = indexSource.indexOf('exports.sendNewsletter = onCall(');
+    const sendBlock = indexSource.slice(sendStart, indexSource.indexOf('exports.sendPushNotification', sendStart));
+    expect(sendBlock).toContain('isValidEmail');
+  });
+});

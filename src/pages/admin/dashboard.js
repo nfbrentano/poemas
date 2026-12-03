@@ -47,7 +47,10 @@ export async function renderDashboard(container) {
       // Calculate daily views for last 7 days (including today)
       const dayMap = {};
       pageViews.forEach(v => {
-        const dateStr = new Date(v.created_at).toISOString().slice(0, 10);
+        if (!v || !v.created_at) return;
+        const parsedDate = new Date(v.created_at);
+        if (Number.isNaN(parsedDate.getTime())) return;
+        const dateStr = parsedDate.toISOString().slice(0, 10);
         dayMap[dateStr] = (dayMap[dateStr] || 0) + 1;
       });
       

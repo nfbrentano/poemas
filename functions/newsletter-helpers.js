@@ -110,13 +110,13 @@ async function handleSubscribeLogic({ dbInstance, email, cryptoModule = crypto }
         statusCode: 200,
         body: {
           success: true,
-          message: "Este e-mail já está inscrito.",
-          status: "already_subscribed",
+          message: "Obrigado por assinar.",
+          status: "subscribed",
         },
       };
     }
 
-    // Reativação de assinante anteriormente inativado
+    // Reativação de assinante anteriormente inativado (resposta neutra evita enumeração)
     const unsubscribe_token = data.unsubscribe_token || (typeof cryptoModule.randomUUID === "function" ? cryptoModule.randomUUID() : cryptoModule.randomBytes(16).toString("hex"));
     await docRef.update({
       active: true,
@@ -130,7 +130,7 @@ async function handleSubscribeLogic({ dbInstance, email, cryptoModule = crypto }
       body: {
         success: true,
         message: "Obrigado por assinar.",
-        status: "reactivated",
+        status: "subscribed",
       },
     };
   }

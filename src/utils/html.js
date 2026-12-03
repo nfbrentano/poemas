@@ -76,8 +76,8 @@ export function sanitizeUrl(url) {
     return trimmed;
   }
 
-  // Allow safe base64 data URIs for images
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+  // Allow safe raster base64 data URIs for images (block svg+xml)
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
     return trimmed;
   }
 

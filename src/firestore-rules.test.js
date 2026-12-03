@@ -12,6 +12,7 @@ describe('firestore.rules: isAdmin helper (CA02, CT02, RF02)', () => {
   it('define helper isAdmin com checagem de Custom Claim e e-mail verificado do autor', () => {
     expect(rules).toContain('function isAdmin()');
     expect(rules).toContain('request.auth.token.admin == true');
+    expect(rules).toContain('request.auth.token.email_verified == true');
     expect(rules).toContain("request.auth.token.email in ['nfgbrentano@gmail.com', 'natanaelfernando@outlook.com']");
   });
 });
@@ -43,10 +44,13 @@ describe('firestore.rules: push_subscriptions', () => {
     expect(b).toMatch(/allow read, update: if isAdmin\(\);/);
     expect(b).not.toMatch(/allow read[^;]*if true/);
   });
-  it('create valida ID, campos e endpoint', () => {
+  it('create valida ID, campos, chaves e allowlist de provedores Web Push (anti-SSRF)', () => {
     expect(b).toContain("matches('^[0-9a-f]{64}$')");
     expect(b).toContain("hasOnly(['user_id', 'subscription'])");
-    expect(b).toContain("matches('^https://.*')");
+    expect(b).toContain('fcm\\\\.googleapis\\\\.com');
+    expect(b).toContain("hasOnly(['p256dh', 'auth'])");
+    expect(b).toContain("allow delete: if isAdmin() || subId.matches('^[0-9a-f]{64}$');");
+    expect(b).not.toContain('allow delete: if true;');
   });
 });
 
@@ -78,6 +82,17 @@ describe('firestore.rules: error_logs (CA13, CA14, CT13, CT14)', () => {
     expect(b).toContain('request.resource.data.message.size() <= 1000');
     expect(b).toContain('request.resource.data.stack.size() <= 4000');
     expect(b).toContain('request.resource.data.context.size() <= 2000');
+    expect(b).toContain("request.resource.data.created_at.matches('^\\\\d{4}-\\\\d{2}-\\\\d{2}T");
+  });
+});
+
+describe('firestore.rules: poem_comments', () => {
+  const b = block('poem_comments');
+  it('valida tipo e limite de tamanho para poem_id e created_at ISO', () => {
+    expect(b).toContain('request.resource.data.poem_id is string');
+    expect(b).toContain('request.resource.data.poem_id.size() <= 128');
+    expect(b).toContain('request.resource.data.created_at is string');
+    expect(b).toContain("request.resource.data.created_at.matches('^\\\\d{4}-\\\\d{2}-\\\\d{2}T");
   });
 });
 

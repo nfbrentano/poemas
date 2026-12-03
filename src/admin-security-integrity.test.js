@@ -79,8 +79,10 @@ describe('Segurança, Autorização e Integridade Admin (SDD 2026-11-24)', () =>
       }
 
       expect(isAdminAuth({ token: { admin: true } })).toBe(true);
-      expect(isAdminAuth({ token: { email: 'nfgbrentano@gmail.com' } })).toBe(true);
-      expect(isAdminAuth({ token: { email: 'invasor@teste.com' } })).toBe(false);
+      expect(isAdminAuth({ token: { email: 'nfgbrentano@gmail.com', email_verified: true } })).toBe(true);
+      expect(isAdminAuth({ token: { email: 'nfgbrentano@gmail.com', email_verified: false } })).toBe(false);
+      expect(isAdminAuth({ token: { email: 'nfgbrentano@gmail.com' } })).toBe(false);
+      expect(isAdminAuth({ token: { email: 'invasor@teste.com', email_verified: true } })).toBe(false);
     });
 
     it('functions/index.js exige assertAdminAuth em sendNewsletter antes de ler poems ou subscribers', () => {

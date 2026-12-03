@@ -20,8 +20,29 @@ function isAdminAuth(auth) {
   if (!auth) return false;
   const token = auth.token || {};
   if (token.admin === true) return true;
+  if (token.email_verified !== true) return false;
   const email = typeof token.email === "string" ? token.email.toLowerCase().trim() : "";
   return Boolean(email && ADMIN_EMAILS.includes(email));
+}
+
+function isAllowedPushEndpoint(endpoint) {
+  if (typeof endpoint !== "string" || !endpoint || endpoint.length > 1000) return false;
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "fcm.googleapis.com" ||
+      host === "android.googleapis.com" ||
+      host === "updates.push.services.mozilla.com" ||
+      host === "push.services.mozilla.com" ||
+      host === "push.apple.com" ||
+      host.endsWith(".push.apple.com") ||
+      host.endsWith(".notify.windows.com")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function assertAdminAuth(auth, createError = defaultCreateError, actionLabel = "enviar notificações push") {
@@ -201,9 +222,12 @@ async function handleSendPushLogic({
       batch.map(async (subDoc) => {
         const subData = typeof subDoc.data === "function" ? subDoc.data() : subDoc.data;
         const subscription = subData?.subscription;
-        if (!subscription || !subscription.endpoint) {
+        if (!subscription || !subscription.endpoint || !isAllowedPushEndpoint(subscription.endpoint)) {
           failed += 1;
           unexpectedErrors += 1;
+          if (errorSamples.length < 3) {
+            errorSamples.push("Endpoint Web Push inválido ou não autorizado.");
+          }
           return;
         }
 
@@ -295,6 +319,7 @@ module.exports = {
   MAX_PAYLOAD_BYTES,
   PUSH_BATCH_SIZE,
   isAdminAuth,
+  isAllowedPushEndpoint,
   assertAdminAuth,
   truncateText,
   buildPushPayload,

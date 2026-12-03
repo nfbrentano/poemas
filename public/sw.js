@@ -234,7 +234,16 @@ self.addEventListener('notificationclick', (event) => {
   const rawData = event.notification && event.notification.data;
   const targetUrl = (typeof rawData === 'string' ? rawData : rawData && rawData.url) || '/';
   const origin = (self.location && self.location.origin) || 'https://nfgbrentano.art.br';
-  const normalizedTarget = new URL(targetUrl, origin).href;
+
+  let safeTarget = '/';
+  let normalizedTarget = new URL('/', origin).href;
+  try {
+    const parsedTarget = new URL(targetUrl, origin);
+    if (parsedTarget.origin === origin) {
+      safeTarget = targetUrl;
+      normalizedTarget = parsedTarget.href;
+    }
+  } catch (_targetErr) {}
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -252,7 +261,7 @@ self.addEventListener('notificationclick', (event) => {
         } catch (_clientUrlErr) {}
       }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        return clients.openWindow(safeTarget);
       }
     })
   );

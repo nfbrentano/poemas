@@ -79,8 +79,13 @@ exports.unsubscribeNewsletter = onRequest(
     cors: true,
   },
   async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ success: false, message: "Método não permitido. Use POST." });
+      return;
+    }
+
     try {
-      const token = req.body?.token || req.query?.token;
+      const token = req.body?.token;
       const result = await handleUnsubscribeLogic({ dbInstance: db, token });
       res.status(result.statusCode).json(result.body);
     } catch (error) {
@@ -108,9 +113,12 @@ exports.sendNewsletter = onCall(
       "enviar a newsletter"
     );
 
-    const { poemId, targetEmail } = request.data;
-    if (!poemId) {
+    const { poemId, targetEmail } = request.data || {};
+    if (!poemId || typeof poemId !== "string") {
       throw new HttpsError("invalid-argument", "O parâmetro poemId é obrigatório.");
+    }
+    if (targetEmail !== undefined && targetEmail !== null && targetEmail !== "" && !isValidEmail(String(targetEmail).trim())) {
+      throw new HttpsError("invalid-argument", "O parâmetro targetEmail deve ser um e-mail válido.");
     }
 
     const GMAIL_USER = gmailUser.value();

@@ -58,4 +58,28 @@ describe('Admin Auth & Hardening (CA01, CT01, RF01)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(container.querySelector('.admin-layout')).not.toBeNull();
   });
+
+  it('renderDashboard ignora page_views com created_at inválido sem lançar RangeError', async () => {
+    const { listDocs } = await import('./pages/admin/data.js');
+    const { renderDashboard } = await import('./pages/admin/dashboard.js');
+
+    listDocs.mockImplementation(async (col) => {
+      if (col === 'page_views') {
+        return {
+          data: [
+            { created_at: '9999-invalido', page: '/poema/x' },
+            { created_at: new Date().toISOString(), page: '/poema/y' },
+          ],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    });
+
+    const container = document.createElement('div');
+    await renderDashboard(container);
+
+    expect(container.querySelector('.error')).toBeNull();
+    expect(container.textContent).toContain('Bem-vindo ao Painel Admin');
+  });
 });

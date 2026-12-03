@@ -59,15 +59,15 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
       expect(saved.unsubscribe_token.length).toBeGreaterThan(10);
       expect(saved.created_at).toBeDefined();
 
-      // CA06: Segunda chamada com o mesmo e-mail (duplicidade)
+      // CA06: Segunda chamada com o mesmo e-mail (duplicidade com resposta neutra anti-enumeração)
       const repeatResult = await handleSubscribeLogic({
         dbInstance: mockDb,
         email: ' LEITOR.NOVO@DOMINIO.COM.BR '
       });
 
       expect(repeatResult.statusCode).toBe(200);
-      expect(repeatResult.body.status).toBe('already_subscribed');
-      expect(repeatResult.body.message).toContain('já está inscrito');
+      expect(repeatResult.body.status).toBe('subscribed');
+      expect(repeatResult.body.success).toBe(true);
       expect(storedDocs.size).toBe(1);
     });
 
@@ -111,7 +111,7 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
       });
 
       expect(result.statusCode).toBe(200);
-      expect(result.body.status).toBe('reactivated');
+      expect(result.body.status).toBe('subscribed');
       expect(result.body.success).toBe(true);
 
       const updated = storedDocs.get('inativo@dominio.com');

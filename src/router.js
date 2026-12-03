@@ -497,6 +497,21 @@ export function initRouter() {
   document.body.addEventListener('click', window.__routerClickHandler);
 
   // Handle redirect from 404.html (sessionStorage or ?redirect= fallback)
+  const sanitizeRedirectPath = (raw) => {
+    if (typeof raw !== 'string' || !raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+      return null;
+    }
+    try {
+      const parsed = new URL(trimmed, window.location.origin);
+      if (parsed.origin !== window.location.origin) return null;
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
+  };
+
   let redirect = null;
   try {
     redirect = sessionStorage.getItem('redirect');
@@ -504,15 +519,22 @@ export function initRouter() {
   } catch (_) {}
 
   if (!redirect) {
-    const urlParams = new URLSearchParams(window.location.search);
-    const redirectParam = urlParams.get('redirect');
-    if (redirectParam) {
-      redirect = decodeURIComponent(redirectParam);
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const redirectParam = urlParams.get('redirect');
+      if (redirectParam) {
+        redirect = decodeURIComponent(redirectParam);
+      }
+    } catch (_) {
+      redirect = null;
     }
   }
 
-  if (redirect) {
-    window.history.replaceState(null, null, redirect);
+  const safeRedirect = sanitizeRedirectPath(redirect);
+  if (safeRedirect) {
+    try {
+      window.history.replaceState(null, null, safeRedirect);
+    } catch (_) {}
   }
   
   router();
