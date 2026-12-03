@@ -11,6 +11,7 @@
     "export:wxr": "node --env-file=.env.local scripts/export-wordpress-xml.js",
     "publish:scheduled": "node --env-file=.env.local scripts/publish-scheduled-poems.js || node scripts/publish-scheduled-poems.js",
     "redirects": "node scripts/build-legacy-redirects.js",
+    "curate:collections": "node --env-file=.env.local scripts/curate-collections.js",
     "migrate:updated-at": "node --env-file=.env.local scripts/migrate-updated-at.js",
     "build": "vite build && npm run sitemap && npm run rss && npm run llms && (node --env-file=.env.local scripts/prerender.js || node scripts/prerender.js)",
     "deploy": "npm run build && gh-pages -d dist",

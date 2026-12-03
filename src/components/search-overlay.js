@@ -62,8 +62,7 @@ export function getPoemCollectionSlugs(poem) {
     poem.collection_slugs.forEach(s => {
       if (s && typeof s === 'string') slugs.add(s.trim());
     });
-  }
-  if (poem.slug && poemCurationMap[poem.slug]) {
+  } else if (poem.slug && poemCurationMap[poem.slug]) {
     slugs.add(poemCurationMap[poem.slug]);
   }
   return Array.from(slugs);

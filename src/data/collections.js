@@ -181,16 +181,18 @@ export function enrichCollectionsWithCurated(firestoreCols = []) {
  * @returns {Array<object>}
  */
 export function mergeRelationsWithCurated(firestoreRelations = [], poems = [], collections = []) {
-  const poemSlugToId = new Map((poems || []).map(p => [p.slug, p.id]));
-  const colSlugToId = new Map((collections || []).map(c => [c.slug, c.id]));
+  const poemBySlug = new Map((poems || []).filter(p => p && p.slug).map(p => [p.slug, p]));
+  const colSlugToId = new Map((collections || []).filter(c => c && c.slug).map(c => [c.slug, c.id]));
 
   const pairSet = new Set();
+  const mappedPoemIds = new Set();
   const result = [];
 
   // Adiciona as relações existentes deduplicadas
   (firestoreRelations || []).forEach(r => {
     if (r && r.collection_id && r.poem_id) {
       const key = `${r.collection_id}::${r.poem_id}`;
+      mappedPoemIds.add(r.poem_id);
       if (!pairSet.has(key)) {
         pairSet.add(key);
         result.push(r);
@@ -198,11 +200,28 @@ export function mergeRelationsWithCurated(firestoreRelations = [], poems = [], c
     }
   });
 
-  // Adiciona as relações curadas para poemas órfãos
+  // Sincroniza relações explícitas de collection_slugs presentes nos documentos de poemas
+  (poems || []).forEach(poem => {
+    if (!poem || !poem.id || !Array.isArray(poem.collection_slugs)) return;
+    poem.collection_slugs.forEach(colSlug => {
+      const colId = colSlugToId.get(colSlug);
+      if (colId) {
+        const key = `${colId}::${poem.id}`;
+        if (!pairSet.has(key)) {
+          pairSet.add(key);
+          result.push({ collection_id: colId, poem_id: poem.id });
+        }
+      }
+    });
+  });
+
+  // Adiciona as relações curadas para poemas órfãos (sem vínculos no Firestore e sem collection_slugs explícito)
   for (const [poemSlug, colSlug] of Object.entries(poemCurationMap)) {
-    const poemId = poemSlugToId.get(poemSlug);
+    const poem = poemBySlug.get(poemSlug);
+    const poemId = poem?.id;
     const colId = colSlugToId.get(colSlug);
-    if (poemId && colId) {
+    const hasExplicitSlugs = Array.isArray(poem?.collection_slugs);
+    if (poemId && colId && !mappedPoemIds.has(poemId) && !hasExplicitSlugs) {
       const key = `${colId}::${poemId}`;
       if (!pairSet.has(key)) {
         pairSet.add(key);
