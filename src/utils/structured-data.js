@@ -458,7 +458,13 @@ export function renderBreadcrumbsHtml(items = []) {
     if (isLast) {
       return `<li class="breadcrumb-item breadcrumb-current" aria-current="page"><span>${name}</span></li>`;
     }
-    const safeHref = sanitizeUrl(href) || '/';
+    const rawSafeHref = sanitizeUrl(href) || '/';
+    const safeHref = rawSafeHref
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     return `<li class="breadcrumb-item"><a href="${safeHref}" class="breadcrumb-link" data-link>${name}</a></li><li class="breadcrumb-separator" aria-hidden="true">›</li>`;
   }).join('');
 

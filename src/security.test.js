@@ -339,4 +339,58 @@ describe('Hardening de CSP, sanitizeUrl, Router e Dashboard (Auditoria de Segura
     const sendBlock = indexSource.slice(sendStart, indexSource.indexOf('exports.sendPushNotification', sendStart));
     expect(sendBlock).toContain('isValidEmail');
   });
+
+  it('CodeQL #49 & #51: renderBreadcrumbsHtml e renderPoemMarkup escapam metacaracteres HTML em URLs de breadcrumb', async () => {
+    const { renderBreadcrumbsHtml } = await import('./utils/structured-data.js');
+    const { renderPoemMarkup } = await import('./utils/poem-template.js');
+
+    const html = renderBreadcrumbsHtml([
+      { name: 'Início', url: '/' },
+      { name: 'XSS', url: '/colecao/abc"onclick="alert(1)/' },
+      { name: 'Atual', url: '/poema/x/' }
+    ]);
+    expect(html).not.toContain('"onclick="');
+    expect(html).toContain('%22onclick=%22');
+
+    const htmlAmp = renderBreadcrumbsHtml([
+      { name: 'Início', url: '/' },
+      { name: 'Amp', url: 'https://example.com/?a=1&b=2' },
+      { name: 'Atual', url: '/poema/x/' }
+    ]);
+    expect(htmlAmp).toContain('a=1&amp;b=2');
+
+    const poemMarkup = renderPoemMarkup({
+      poem: { title: 'Teste', slug: 'a"onclick="alert(1)', content: 'Verso' },
+      collectionsData: [{ name: 'Col', slug: 'c"onmouseover="alert(1)' }],
+    });
+    expect(poemMarkup).not.toContain('"onclick="');
+    expect(poemMarkup).not.toContain('"onmouseover="');
+  });
+
+  it('CodeQL #52, #53 & #54: isValidEmail e buildPushPayload não sofrem ReDoS polinomial em entradas longas', async () => {
+    const { createRequire } = await import('node:module');
+    const require = createRequire(import.meta.url);
+    const { isValidEmail } = require('../functions/newsletter-helpers.js');
+    const { buildPushPayload } = require('../functions/push-helpers.js');
+
+    const redosEmail = '!@!.' + '!.'.repeat(5000) + '@';
+    const t0 = Date.now();
+    expect(isValidEmail(redosEmail)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(100);
+
+    expect(isValidEmail('leitor@dominio.com.br')).toBe(true);
+    expect(isValidEmail('a@.com')).toBe(false);
+    expect(isValidEmail('a@b.')).toBe(false);
+    expect(isValidEmail('a b@c.com')).toBe(false);
+    expect(isValidEmail(`${'a'.repeat(249)}@b.com`)).toBe(false);
+
+    const slashes = '/'.repeat(10000) + 'a';
+    const t1 = Date.now();
+    const payload = buildPushPayload({
+      poem: { title: 'Poema', slug: slashes, content: 'Texto' },
+      siteUrl: 'https://nfgbrentano.art.br' + '/'.repeat(10000),
+    });
+    expect(Date.now() - t1).toBeLessThan(100);
+    expect(payload.url).toContain('/poema/a/');
+  });
 });

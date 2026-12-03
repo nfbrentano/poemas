@@ -179,13 +179,15 @@ export function renderPoemMarkup({
   }
 
   const primaryCollection = collectionsData && collectionsData.length > 0 ? collectionsData[0] : null;
+  const safePoemSlug = encodeURIComponent(poem.slug || '');
+  const safeColSlug = primaryCollection ? encodeURIComponent(primaryCollection.slug || '') : '';
   const breadcrumbItems = primaryCollection ? [
     { name: 'Início', url: baseUrl },
-    { name: primaryCollection.name, url: `${baseUrl}colecao/${primaryCollection.slug}/` },
-    { name: poem.title, url: `${baseUrl}poema/${poem.slug}/` }
+    { name: primaryCollection.name, url: `${baseUrl}colecao/${safeColSlug}/` },
+    { name: poem.title, url: `${baseUrl}poema/${safePoemSlug}/` }
   ] : [
     { name: 'Início', url: baseUrl },
-    { name: poem.title, url: `${baseUrl}poema/${poem.slug}/` }
+    { name: poem.title, url: `${baseUrl}poema/${safePoemSlug}/` }
   ];
   const breadcrumbsHtml = renderBreadcrumbsHtml(breadcrumbItems);
 

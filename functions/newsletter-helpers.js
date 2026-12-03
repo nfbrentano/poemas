@@ -78,9 +78,24 @@ function formatPoemContentHtml(content) {
     .replace(/\n/g, "<br>");
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function isValidEmail(email) {
-  return typeof email === "string" && EMAIL_REGEX.test(email) && email.length <= 254;
+  if (typeof email !== "string" || email.length === 0 || email.length > 254) {
+    return false;
+  }
+  if (/\s/.test(email)) {
+    return false;
+  }
+  const atIndex = email.indexOf("@");
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf("@")) {
+    return false;
+  }
+  const local = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1);
+  if (!local || !domain) {
+    return false;
+  }
+  const dotIndex = domain.lastIndexOf(".");
+  return dotIndex > 0 && dotIndex < domain.length - 1;
 }
 
 async function handleSubscribeLogic({ dbInstance, email, cryptoModule = crypto }) {

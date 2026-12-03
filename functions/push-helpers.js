@@ -78,14 +78,36 @@ function trimToUtf8Bytes(str, maxBytes) {
   return end > 0 ? `${text.slice(0, end).trimEnd()}...` : "";
 }
 
+function trimTrailingSlashes(value) {
+  const str = String(value || "");
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return str.slice(0, end);
+}
+
+function trimSlashes(value) {
+  const str = String(value || "");
+  let start = 0;
+  let end = str.length;
+  while (start < end && str.charCodeAt(start) === 47) {
+    start += 1;
+  }
+  while (end > start && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return str.slice(start, end);
+}
+
 function buildPushPayload({
   poem = {},
   title,
   body,
   siteUrl = "https://nfgbrentano.art.br",
 } = {}) {
-  const cleanSiteUrl = String(siteUrl || "https://nfgbrentano.art.br").replace(/\/+$/, "");
-  const cleanSlug = String(poem?.slug || "").replace(/^\/+|\/+$/g, "");
+  const cleanSiteUrl = trimTrailingSlashes(siteUrl || "https://nfgbrentano.art.br");
+  const cleanSlug = trimSlashes(poem?.slug || "");
   const url = `${cleanSiteUrl}/poema/${cleanSlug}/`;
 
   let safeTitle = typeof title === "string" && title.trim()
