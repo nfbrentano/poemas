@@ -688,6 +688,15 @@ input, textarea {
   border-radius: 2px;
 }
 
+.subscribe-captcha {
+  display: flex;
+  justify-content: center;
+}
+
+.subscribe-captcha:not(:empty) {
+  margin-top: var(--space-sm);
+}
+
 .subscribe-message {
   margin-top: var(--space-sm);
   font-size: 0.85rem;

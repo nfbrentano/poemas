@@ -10,6 +10,7 @@ const { buildFunctionErrorPayload, logBackendFunctionError } = require("./error-
 const { assertAdminAuth, buildPushPayload, sendPushForPoem, handleSendPushLogic } = require("./push-helpers");
 const { runScheduledPublish, dispatchDeployWorkflow } = require("./scheduled-publish");
 const { passesAppCheck } = require("./app-check");
+const { passesTurnstile } = require("./turnstile");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -24,6 +25,7 @@ const vapidPublicKey = defineSecret("VAPID_PUBLIC_KEY");
 const vapidPrivateKey = defineSecret("VAPID_PRIVATE_KEY");
 const vapidSubject = defineSecret("VAPID_SUBJECT");
 const githubDispatchToken = defineSecret("GH_DISPATCH_TOKEN");
+const turnstileSecretKey = defineSecret("TURNSTILE_SECRET_KEY");
 
 const siteUrl = "https://nfgbrentano.art.br";
 
@@ -86,7 +88,7 @@ exports.subscribeNewsletter = onRequest(
     region: "southamerica-east1",
     cors: true,
     maxInstances: 5,
-    secrets: [gmailUser, gmailAppPassword, senderName],
+    secrets: [gmailUser, gmailAppPassword, senderName, turnstileSecretKey],
   },
   async (req, res) => {
     if (req.method !== "POST") {
@@ -112,6 +114,16 @@ exports.subscribeNewsletter = onRequest(
           success: false,
           message: "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
         });
+        return;
+      }
+
+      // Depois do limite por IP (barra repetição) e antes de gastar o limite do e-mail de alguém
+      const human = await passesTurnstile(req.body?.captcha_token, {
+        secret: turnstileSecretKey.value(),
+        ip: getClientIp(req),
+      });
+      if (!human) {
+        res.status(403).json({ success: false, message: "Não foi possível confirmar o captcha. Tente novamente." });
         return;
       }
 

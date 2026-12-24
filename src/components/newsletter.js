@@ -1,3 +1,5 @@
+import { createTurnstile } from './turnstile.js';
+
 export function getSubscribeEndpoint() {
   if (import.meta.env.VITE_FIREBASE_FUNCTIONS_URL) {
     const base = import.meta.env.VITE_FIREBASE_FUNCTIONS_URL.replace(/\/$/, '');
@@ -27,6 +29,18 @@ export const newsletter = {
   init() {
     const subForm = document.getElementById('subscribe-form');
     if (!subForm) return;
+
+    // Sem a chave de site, o formulário funciona sem captcha
+    const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+    let captcha = null;
+    if (siteKey) {
+      const captchaEl = document.createElement('div');
+      captchaEl.className = 'subscribe-captcha';
+      subForm.after(captchaEl);
+      captcha = createTurnstile(captchaEl, siteKey);
+      // Se o script falhar aqui, o envio tenta de novo e mostra o erro
+      subForm.addEventListener('focusin', () => captcha.mount().catch(() => {}), { once: true });
+    }
 
     subForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -66,7 +80,7 @@ export const newsletter = {
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...appCheckHeaders },
-          body: JSON.stringify({ email })
+          body: JSON.stringify(captcha ? { email, captcha_token: await captcha.getToken() } : { email })
         });
 
         const data = await res.json().catch(() => ({}));
@@ -84,7 +98,7 @@ export const newsletter = {
             }
             subForm.reset();
           }
-        } else if (res.status === 400 || res.status === 429) {
+        } else if (res.status === 400 || res.status === 403 || res.status === 429) {
           if (msgEl) {
             msgEl.textContent = data.message || (res.status === 429
               ? 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'
@@ -111,6 +125,7 @@ export const newsletter = {
         }
       } finally {
         if (submitBtn) submitBtn.disabled = false;
+        captcha?.reset().catch(() => {});
       }
     });
   }

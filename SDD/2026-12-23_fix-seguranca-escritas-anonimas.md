@@ -53,6 +53,15 @@
 4. Só então definir `APP_CHECK_ENFORCE=true` em `functions/.env` e publicar as functions (vale para `subscribeNewsletter`; confirmação e descadastro ficam de fora).
 5. **Não impor no Firestore ainda:** `generate-sitemap`, `generate-rss`, `generate-llms`, `prerender` e `send-daily-poem` usam o SDK web sem token e passariam a ser recusados. Antes, migrá-los para o Admin SDK.
 
+### Captcha na newsletter (Cloudflare Turnstile)
+
+Pedido do revisor em 2026-12-24. Protege só a inscrição; não substitui o App Check no Firestore.
+
+1. No painel da Cloudflare → Turnstile, criar um widget (modo *Managed*) para `nfgbrentano.art.br`.
+2. Gravar a chave secreta, sem passá-la pelo chat: `npx firebase-tools functions:secrets:set TURNSTILE_SECRET_KEY --project production`.
+3. Criar a variável `VITE_TURNSTILE_SITE_KEY` no GitHub Actions (Variables) e publicar o site.
+4. Só com o site já no ar, publicar as functions: a partir daí a inscrição sem token é recusada.
+
 ## Critérios de Aceitação / Entregas
 
 - [x] **CA01:** Dado um documento com ID contendo `">`, quando o painel o lista, então nenhum elemento novo é criado.
