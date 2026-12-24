@@ -27,6 +27,24 @@ export const routes = {
 let currentViewComponent = null;
 const scrollPositions = new Map();
 
+// Uma renderização por vez: iniciar outra aborta a anterior (RF03)
+let activeRender = null;
+// Caminho + query da última rota renderizada; popstate para ela não re-renderiza (RF02)
+let lastRouteKey = null;
+// O DOM pré-renderizado só vale para a primeira renderização de cada <main>
+const renderedViews = new WeakSet();
+// Espera antes de trocar a página anterior por um esqueleto quando o carregamento demora (CA08)
+const SKELETON_DELAY_MS = 120;
+
+const ROUTE_SKELETON = `
+  <div class="route-skeleton fade-in" aria-hidden="true">
+    <div class="skeleton" style="width: 60%; max-width: 400px; height: 40px; margin: 0 auto var(--space-lg) auto;"></div>
+    <div class="skeleton" style="width: 80%; height: 20px; margin: 0 auto var(--space-sm) auto;"></div>
+    <div class="skeleton" style="width: 70%; height: 20px; margin: 0 auto var(--space-sm) auto;"></div>
+    <div class="skeleton" style="width: 75%; height: 20px; margin: 0 auto;"></div>
+  </div>
+`;
+
 function normalizeRouteKey(rawPath) {
   const basePath = import.meta.env.BASE_URL;
   let path = rawPath || '/';
@@ -35,6 +53,32 @@ function normalizeRouteKey(rawPath) {
     path = path.slice(cleanBasePath.length) || '/';
   }
   return '/' + path.replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
+}
+
+/**
+ * Informa ao router que a URL foi reescrita sem mudar o conteúdo exibido
+ * (ex.: a busca limpando seus parâmetros ao fechar).
+ */
+export function syncRouteKey() {
+  lastRouteKey = normalizeRouteKey(window.location.pathname) + window.location.search;
+}
+
+// A View Transition anima apenas a troca síncrona do DOM; o carregamento fica fora dela (RF08)
+async function swapView(update) {
+  if (!document.startViewTransition) {
+    update();
+    return;
+  }
+  let transition;
+  try {
+    transition = document.startViewTransition(() => { update(); });
+  } catch {
+    update();
+    return;
+  }
+  transition?.finished?.catch(() => {});
+  transition?.ready?.catch(() => {});
+  await transition?.updateCallbackDone;
 }
 
 export async function router(eventOrOptions = null) {
@@ -56,11 +100,15 @@ export async function router(eventOrOptions = null) {
   // Ensure path starts with / and remove duplicate and trailing slashes (except root)
   path = '/' + path.replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
 
+  // RF02: popstate só de estado ou hash (fechar a busca, âncoras) mantém a página como está
+  const routeKey = path + window.location.search;
+  if (isPopState && routeKey === lastRouteKey) return;
+
   // Check legacy redirects (e.g. /?p=277, /2021/02/18/277, etc.)
   const fullPathWithQuery = path + window.location.search;
   const legacyTarget = legacyRedirects[fullPathWithQuery] || legacyRedirects[window.location.search] || legacyRedirects[path];
   if (legacyTarget && legacyTarget !== path && legacyTarget !== fullPathWithQuery) {
-    navigateTo(legacyTarget);
+    navigateTo(legacyTarget, { replace: true });
     return;
   }
 
@@ -68,7 +116,7 @@ export async function router(eventOrOptions = null) {
   const wpDateMatch = path.match(/^\/\d{4}\/\d{2}\/\d{2}\/([^/]+)\/?$/);
   if (wpDateMatch && wpDateMatch[1]) {
     const slug = wpDateMatch[1];
-    navigateTo(`/poema/${slug}/`);
+    navigateTo(`/poema/${slug}/`, { replace: true });
     return;
   }
 
@@ -77,7 +125,7 @@ export async function router(eventOrOptions = null) {
   if (pParam && path === '/') {
     const pTarget = legacyRedirects[`/?p=${pParam}`];
     if (pTarget) {
-      navigateTo(pTarget);
+      navigateTo(pTarget, { replace: true });
       return;
     }
   }
@@ -86,37 +134,53 @@ export async function router(eventOrOptions = null) {
   if (path.startsWith('/tag/')) {
     const tagSlug = path.replace(/^\/tag\/?/, '').replace(/\/$/, '');
     if (tagSlug) {
-      navigateTo(`/sentimento/${tagSlug}/`);
+      navigateTo(`/sentimento/${tagSlug}/`, { replace: true });
       return;
     }
   }
 
   const searchTag = new URLSearchParams(window.location.search).get('tag');
   if (searchTag && path === '/') {
-    navigateTo(`/sentimento/${searchTag}/`);
+    navigateTo(`/sentimento/${searchTag}/`, { replace: true });
     return;
   }
 
   if (path === '/info') {
-    navigateTo('/sobre/');
+    navigateTo('/sobre/', { replace: true });
     return;
   }
 
   if (path === '/explore') {
-    navigateTo('/colecoes/');
+    navigateTo('/colecoes/', { replace: true });
     return;
   }
   
+  activeRender?.abort();
+  const controller = new AbortController();
+  activeRender = controller;
+  const { signal } = controller;
+  lastRouteKey = routeKey;
+
   if (path === '/aleatorio') {
-    getRandomPoem();
+    // Sorteio vindo de rota substitui a entrada, para "Voltar" não cair de novo aqui (RF05)
+    await getRandomPoem(null, { replace: true, signal });
     return;
   }
 
-  
   const view = document.getElementById('main-content');
-  
-  const updateView = async () => {
-    const targetScrollY = isPopState ? (scrollPositions.get(path) ?? 0) : 0;
+  if (view) {
+    if (renderedViews.has(view)) view.removeAttribute('data-prerendered');
+    renderedViews.add(view);
+  }
+
+  const targetScrollY = isPopState ? (scrollPositions.get(path) ?? 0) : 0;
+  const searchParams = Object.fromEntries(new URLSearchParams(window.location.search));
+
+  let hasLeftPreviousView = false;
+  const leaveCurrentView = () => {
+    if (hasLeftPreviousView) return;
+    hasLeftPreviousView = true;
+
     if (!isPopState) {
       window.scrollTo(0, 0);
     }
@@ -125,6 +189,7 @@ export async function router(eventOrOptions = null) {
     if (currentViewComponent && typeof currentViewComponent.cleanup === 'function') {
       currentViewComponent.cleanup();
     }
+    currentViewComponent = null;
 
     // Manage header search visibility
     const overlaySearchInput = document.getElementById('overlay-search-input');
@@ -137,7 +202,7 @@ export async function router(eventOrOptions = null) {
     if (path.includes('/poema/')) {
       document.body.classList.add('is-poem-page');
     }
-    
+
     const mobileBrand = document.getElementById('mobile-brand');
     if (mobileBrand) {
       if (path === '/') {
@@ -146,7 +211,9 @@ export async function router(eventOrOptions = null) {
         mobileBrand.style.display = 'block';
       }
     }
-    
+  };
+
+  const updateView = async () => {
     // Find matching route
     let match = null;
     let params = {};
@@ -198,14 +265,33 @@ export async function router(eventOrOptions = null) {
         );
       }
 
+      // Se o código da rota ou os dados demorarem, a página anterior dá lugar a um esqueleto
+      const previousContent = view?.firstChild;
+      const skeletonTimer = view && !view.hasAttribute('data-prerendered')
+        ? setTimeout(() => {
+          swapView(() => {
+            if (signal.aborted || view.firstChild !== previousContent) return;
+            leaveCurrentView();
+            view.innerHTML = unwrapSafeHTML(ROUTE_SKELETON);
+          }).catch(() => {});
+        }, SKELETON_DELAY_MS)
+        : null;
+
       try {
         const component = await match();
-        currentViewComponent = component;
-        
-        const searchParams = Object.fromEntries(new URLSearchParams(window.location.search));
-        const combinedParams = { ...params, ...searchParams };
-        
-        await component.render(view, combinedParams);
+        if (signal.aborted) return;
+
+        let rendering;
+        await swapView(() => {
+          if (signal.aborted) return;
+          leaveCurrentView();
+          currentViewComponent = component;
+          rendering = Promise.resolve(component.render(view, { ...params, ...searchParams }, { signal }));
+          rendering.catch(() => {});
+        });
+        await rendering;
+        if (signal.aborted) return;
+
         if (isPopState) {
           window.scrollTo(0, targetScrollY);
         }
@@ -214,8 +300,10 @@ export async function router(eventOrOptions = null) {
         // Update active nav state
         updateActiveNavLink();
         
-        // Update meta tags if component provides them
-        if (component.meta && component.meta.title) {
+        const isNotFoundState = Boolean(view?.querySelector('.not-found-page'));
+
+        // O título definido pela página prevalece; na 404 vale o de setNotFoundSEO (RF04)
+        if (!isNotFoundState && component.meta && component.meta.title) {
           const currentTitle = document.title;
           const metaTitle = component.meta.title;
           if (!currentTitle.includes(metaTitle)) {
@@ -224,8 +312,6 @@ export async function router(eventOrOptions = null) {
                : `${metaTitle} — Natanael Fernando Gatti Brentano`;
           }
         }
-
-        const isNotFoundState = Boolean(view?.querySelector('.not-found-page'));
 
         if (component.meta && component.meta.robots) {
           let robotsTag = document.querySelector('meta[name="robots"]');
@@ -267,7 +353,7 @@ export async function router(eventOrOptions = null) {
         }
 
         // Anunciar para tecnologias assistivas (leitores de tela)
-        const pageTitle = component.meta?.title || 'Página';
+        const pageTitle = isNotFoundState ? 'Página não encontrada' : (component.meta?.title || 'Página');
         const announcer = document.getElementById('route-announcer');
         if (announcer) {
           announcer.textContent = '';
@@ -290,6 +376,10 @@ export async function router(eventOrOptions = null) {
           }
         }
       } catch (e) {
+        // Falha de uma navegação já abandonada não pode escrever sobre a página atual
+        if (signal.aborted) return;
+        lastRouteKey = null;
+        leaveCurrentView();
         console.error('[Router Error]', e);
         
         const errStr = String(e?.message || e || '');
@@ -372,38 +462,30 @@ export async function router(eventOrOptions = null) {
             window.location.reload();
           });
         }
+      } finally {
+        clearTimeout(skeletonTimer);
       }
     } else {
-      currentViewComponent = null;
-      setNotFoundSEO();
-      view.innerHTML = unwrapSafeHTML(`
-        <div class="not-found-page fade-in">
-          <p class="not-found-label">404</p>
-          <h2 class="not-found-title">Página não encontrada</h2>
-          <p class="not-found-desc">O poema que você procura pode ter mudado de endereço — ou nunca existiu.</p>
-          <a href="${import.meta.env.BASE_URL}" data-link class="not-found-link">← Voltar para o início</a>
-        </div>
-      `);
+      await swapView(() => {
+        if (signal.aborted) return;
+        leaveCurrentView();
+        setNotFoundSEO();
+        view.innerHTML = unwrapSafeHTML(`
+          <div class="not-found-page fade-in">
+            <p class="not-found-label">404</p>
+            <h2 class="not-found-title">Página não encontrada</h2>
+            <p class="not-found-desc">O poema que você procura pode ter mudado de endereço — ou nunca existiu.</p>
+            <a href="${import.meta.env.BASE_URL}" data-link class="not-found-link">← Voltar para o início</a>
+          </div>
+        `);
+      });
     }
   };
 
-  if (document.startViewTransition) {
-    try {
-      const transition = document.startViewTransition(() => updateView());
-      if (transition) {
-        if (transition.finished) transition.finished.catch(() => {});
-        if (transition.ready) transition.ready.catch(() => {});
-        if (transition.updateCallbackDone) transition.updateCallbackDone.catch(() => {});
-      }
-    } catch {
-      updateView();
-    }
-  } else {
-    updateView();
-  }
+  await updateView();
 }
 
-export function navigateTo(url) {
+export function navigateTo(url, { replace = false } = {}) {
   const currentKey = normalizeRouteKey(window.location.pathname);
   scrollPositions.set(currentKey, window.scrollY || 0);
 
@@ -419,7 +501,11 @@ export function navigateTo(url) {
     }
   }
   
-  history.pushState(null, null, finalUrl);
+  if (replace) {
+    history.replaceState(null, null, finalUrl);
+  } else {
+    history.pushState(null, null, finalUrl);
+  }
   router();
 }
 

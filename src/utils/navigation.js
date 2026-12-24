@@ -39,7 +39,7 @@ export function invalidatePublishedSlugsCache() {
   cachedPublishedSlugs = null;
 }
 
-export async function getRandomPoem(event) {
+export async function getRandomPoem(event, { replace = false, signal } = {}) {
   let btn = null;
   if (event) {
     btn = event.currentTarget || event.target;
@@ -74,9 +74,16 @@ export async function getRandomPoem(event) {
       availableSlugs = availableSlugs.filter(slug => slug !== currentSlug);
     }
     
+    // O leitor navegou para outro lugar enquanto o sorteio carregava
+    if (signal?.aborted) return;
+
     if (availableSlugs.length > 0) {
       const randomSlug = availableSlugs[Math.floor(Math.random() * availableSlugs.length)];
-      navigateTo('/poema/' + randomSlug);
+      if (replace) {
+        navigateTo('/poema/' + randomSlug, { replace: true });
+      } else {
+        navigateTo('/poema/' + randomSlug);
+      }
     } else {
       toast.show('Não foi possível sortear um poema agora.', 'error');
     }

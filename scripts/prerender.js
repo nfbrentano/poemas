@@ -356,6 +356,8 @@ export function renderHomeMarkup({ poems, podPoem, allCollections = [], qualifyi
     </section>
     ` : ''}
 
+    <div id="continue-reading-slot"></div>
+
     ${mostReadHtml}
 
     <section class="poems-list fade-in" style="padding-top: var(--space-xl);">

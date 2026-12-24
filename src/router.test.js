@@ -24,7 +24,8 @@ describe('Router', () => {
 
     expect(mockComponent.render).toHaveBeenCalledWith(
       document.getElementById('main-content'),
-      expect.objectContaining({ slug: 'o-amor-ainda-e-tudo' })
+      expect.objectContaining({ slug: 'o-amor-ainda-e-tudo' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
 
     // Test without trailing slash: /poema/o-amor-ainda-e-tudo
@@ -34,7 +35,8 @@ describe('Router', () => {
 
     expect(mockComponent.render).toHaveBeenCalledWith(
       document.getElementById('main-content'),
-      expect.objectContaining({ slug: 'o-amor-ainda-e-tudo' })
+      expect.objectContaining({ slug: 'o-amor-ainda-e-tudo' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
 
@@ -71,18 +73,19 @@ describe('Router', () => {
   });
 
   it('CT04: redirects legacy /tag/<slug> and /?tag=<slug> to /sentimento/<slug>/', async () => {
-    const pushStateSpy = vi.spyOn(window.history, 'pushState');
+    // Redirecionamentos substituem a entrada (RF05 de fix-navegacao-spa-e-busca)
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
 
     window.history.pushState(null, null, '/tag/saudade');
     await router();
-    expect(pushStateSpy).toHaveBeenCalledWith(null, null, '/sentimento/saudade/');
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, null, '/sentimento/saudade/');
 
-    pushStateSpy.mockClear();
+    replaceStateSpy.mockClear();
     window.history.pushState(null, null, '/?tag=amor');
     await router();
-    expect(pushStateSpy).toHaveBeenCalledWith(null, null, '/sentimento/amor/');
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, null, '/sentimento/amor/');
 
-    pushStateSpy.mockRestore();
+    replaceStateSpy.mockRestore();
   });
 });
 

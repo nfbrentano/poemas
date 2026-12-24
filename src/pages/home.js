@@ -10,12 +10,30 @@ import { getPublishedPoems } from '../utils/poems-store.js';
 import { getSentimentName } from '../data/sentiments.js';
 import { getFavoriteSlugs } from '../utils/favorites.js';
 import { filterPublishedMostRead, renderMostReadMarkup, MOST_READ_LIMIT } from '../utils/most-read.js';
-import { getReadingHistory } from '../utils/reading-history.js';
+import { getReadingHistory, CONTINUE_READING_DISMISSED_KEY } from '../utils/reading-history.js';
 
 let cachedMostReadData = null;
 
-/** Chave usada para indicar que o bloco "Continuar lendo" foi dispensado. */
-export const CONTINUE_READING_DISMISSED_KEY = 'poemas_continue_reading_dismissed_v1';
+export { CONTINUE_READING_DISMISSED_KEY };
+
+/** Próximo poema publicado da coleção em que a última leitura aconteceu, ou null. */
+function findNextInCollection(item, publishedPoems) {
+  // A página do poema já gravou o vizinho na ordem da coleção (manual ou curada); '' é o último
+  if (typeof item.nextSlug === 'string') {
+    return publishedPoems.find(p => p.slug === item.nextSlug) || null;
+  }
+
+  // Leituras gravadas sem o vizinho: ordem cronológica
+  const colPoems = publishedPoems
+    .filter(p => Array.isArray(p.collection_slugs) && p.collection_slugs.includes(item.collectionSlug))
+    .sort((a, b) => {
+      const tA = a.published_at ? new Date(a.published_at).getTime() : 0;
+      const tB = b.published_at ? new Date(b.published_at).getTime() : 0;
+      return tA - tB;
+    });
+  const idx = colPoems.findIndex(p => p.slug === item.slug);
+  return idx >= 0 ? colPoems[idx + 1] || null : null;
+}
 
 /**
  * Constrói o HTML do bloco "Continuar lendo" (RF01, RF02, RF03, RF04, RNF01, RNF02).
@@ -43,15 +61,7 @@ export function buildContinueReadingHtml(publishedPoems, baseUrl = '/') {
     // RF02/CA02: se a leitura foi dentro de uma coleção, procurar o próximo poema
     let nextInCollectionHtml = '';
     if (last.collectionSlug) {
-      const colPoems = (publishedPoems || [])
-        .filter(p => Array.isArray(p.collection_slugs) && p.collection_slugs.includes(last.collectionSlug))
-        .sort((a, b) => {
-          const tA = a.published_at ? new Date(a.published_at).getTime() : 0;
-          const tB = b.published_at ? new Date(b.published_at).getTime() : 0;
-          return tA - tB;
-        });
-      const idx = colPoems.findIndex(p => p.slug === last.slug);
-      const next = idx >= 0 && idx < colPoems.length - 1 ? colPoems[idx + 1] : null;
+      const next = findNextInCollection(last, publishedPoems || []);
       if (next) {
         nextInCollectionHtml = `
           <a
@@ -63,7 +73,7 @@ export function buildContinueReadingHtml(publishedPoems, baseUrl = '/') {
     }
 
     const html = `
-      <section class="continue-reading-block fade-in" aria-label="Continuar lendo" id="continue-reading-block">
+      <section class="continue-reading-block${nextInCollectionHtml ? ' has-next' : ''} fade-in" aria-label="Continuar lendo" id="continue-reading-block">
         <div class="continue-reading-inner">
           <span class="continue-reading-label">— continuar lendo —</span>
           <a href="${baseUrl}poema/${escapeHtml(last.slug)}/" data-link class="continue-reading-link">
@@ -136,7 +146,7 @@ export default {
       title: 'Poemas Brasileiros — Natanael Fernando Gatti Brentano'
     };
   },
-  async render(container, params = {}) {
+  async render(container, params = {}, { signal } = {}) {
     const activeTags = params.tags ? params.tags.split(',') : [];
     const activeCols = params.cols ? params.cols.split(',') : [];
     const activeTagLegacy = params.tag ? [decodeURIComponent(params.tag)] : []; // Support legacy /tag/:tag
@@ -243,7 +253,8 @@ export default {
     } catch (err) {
       error = err;
     }
-      
+    if (signal?.aborted) return;
+
     if (error) {
       console.error(error);
       import('../utils/error-reporter.js')
@@ -469,6 +480,7 @@ export default {
     let mostReadHtml = '';
     if (!isFiltering) {
       const rawMostRead = await getClientMostReadItems(BASE_URL);
+      if (signal?.aborted) return;
       const mostReadPoems = filterPublishedMostRead(rawMostRead, poems, MOST_READ_LIMIT, { allowMissingStatus: true });
       mostReadHtml = renderMostReadMarkup(mostReadPoems, { baseUrl: BASE_URL, favoriteSlugs: favSlugs });
     }
@@ -538,7 +550,8 @@ export default {
 
     // Ocultar bloco "Continuar lendo" durante busca (como POD e Most Read)
     const continueReadingBlock = container.querySelector('#continue-reading-block');
-    await filterChips.init(container, tags, poems);
+    await filterChips.init(container, tags, poems, { signal });
+    if (signal?.aborted) return;
 
     // Setup Event Listeners for featured share
     const setupFeaturedShare = () => {
@@ -674,6 +687,7 @@ export default {
       searchParams.has('audio')
     ) {
       import('../components/search-overlay.js').then(({ searchOverlay }) => {
+        if (signal?.aborted) return;
         searchOverlay.open(params.q ?? null);
       });
     }

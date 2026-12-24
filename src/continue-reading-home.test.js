@@ -121,18 +121,13 @@ describe('[FEAT] Bloco "Continuar lendo" na Home (SDD 2026-12-23)', () => {
     expect(html).toBe('');
   });
 
-  it('CA03: após nova leitura (novo item no histórico), retomar exibição', () => {
+  it('CA03: depois de uma nova leitura o bloco dispensado volta', () => {
     recordReading({ slug: 'o-mar', title: 'O Mar' });
     localStorage.setItem(CONTINUE_READING_DISMISSED_KEY, 'true');
 
-    // Simula nova leitura — o bloco ainda fica oculto até o dismiss ser limpo;
-    // mas o próximo render após nova leitura deve limpar o dismiss (comportamento: o dismiss
-    // deve ser removido ao registrar nova leitura; isso é assegurado por quem chama recordReading —
-    // aqui apenas verificamos que ao limpar o dismiss manualmente o bloco volta)
-    localStorage.removeItem(CONTINUE_READING_DISMISSED_KEY);
     recordReading({ slug: 'a-neve', title: 'A Neve' });
+
     const { html } = buildContinueReadingHtml(PUBLISHED_POEMS, '/');
-    expect(html).not.toBe('');
     expect(html).toContain('A Neve');
   });
 

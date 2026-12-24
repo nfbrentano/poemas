@@ -1,4 +1,4 @@
-import { navigateTo } from '../router.js';
+import { navigateTo, syncRouteKey } from '../router.js';
 import { normalizeForSearch, escapeHtml, stripHtml, unwrapSafeHTML } from '../utils/html.js';
 import { getPublishedPoems } from '../utils/poems-store.js';
 import { curatedCollections, poemCurationMap } from '../data/collections.js';
@@ -403,24 +403,76 @@ export const searchOverlay = {
       }
 
       return `
-        <div class="search-result-item" data-slug="${escapeHtml(poem.slug)}">
+        <a class="search-result-item" href="${import.meta.env.BASE_URL}poema/${escapeHtml(poem.slug)}/" data-slug="${escapeHtml(poem.slug)}" data-link>
           <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px;">
             <div class="search-result-title">${highlight(poem.title, cleanQuery)}${audioBadge}</div>
             ${badge}
           </div>
           ${snippetHtml}
           ${poem.tags && poem.tags.length > 0 ? `<div class="search-result-tags" style="font-size:0.7rem; color:var(--accent-subtle); margin-top:4px;">${poem.tags.map(t => highlight(t, cleanQuery)).join(', ')}</div>` : ''}
-        </div>
+        </a>
       `;
     }).join(''));
 
     resultsContainer.querySelectorAll('.search-result-item').forEach(item => {
-      item.addEventListener('click', () => {
-        const slug = item.getAttribute('data-slug');
-        this.close();
-        navigateTo(`/poema/${slug}`);
+      item.addEventListener('click', (e) => {
+        // Cliques com modificador abrem em nova aba, como qualquer link
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation(); // o interceptador de [data-link] do router não deve navegar de novo
+        this.openResult(item.getAttribute('data-slug'));
       });
     });
+  },
+
+  /**
+   * Abre um poema a partir da busca sem usar history.back(), que é assíncrono e
+   * desfaria a navegação: a entrada criada pela busca dá lugar ao poema (RF01).
+   */
+  openResult(slug) {
+    const replaceSearchEntry = Boolean(this.pushedState && history.state?.searchOpen);
+    this.close(false, { keepHistory: true });
+    // Sem entrada própria (busca aberta pela URL), a página atual é preservada no histórico
+    if (!replaceSearchEntry) this.clearSearchEntry();
+    this.pushedState = false;
+    navigateTo(`/poema/${slug}`, { replace: replaceSearchEntry });
+  },
+
+  clearSearchEntry() {
+    const url = new URL(window.location);
+    SEARCH_URL_PARAMS.forEach(p => url.searchParams.delete(p));
+    history.replaceState({ ...history.state, searchOpen: false }, '', url);
+  },
+
+  getFocusableElements() {
+    const candidates = this.overlay.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    return Array.from(candidates).filter(el => {
+      if (el.disabled) return false;
+      for (let node = el; node && node !== this.overlay; node = node.parentElement) {
+        if (node.hidden || window.getComputedStyle(node).display === 'none') return false;
+      }
+      return true;
+    });
+  },
+
+  // Mantém Tab e Shift+Tab dentro do diálogo (RF07)
+  trapFocus(e) {
+    const items = this.getFocusableElements();
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const current = document.activeElement;
+
+    if (!this.overlay.contains(current)) {
+      e.preventDefault();
+      first.focus();
+    } else if (e.shiftKey && current === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && current === last) {
+      e.preventDefault();
+      first.focus();
+    }
   },
 
   triggerSearch() {
@@ -541,6 +593,9 @@ export const searchOverlay = {
     this.overlay = document.createElement('div');
     this.overlay.id = 'search-overlay';
     this.overlay.className = 'search-overlay';
+    this.overlay.setAttribute('role', 'dialog');
+    this.overlay.setAttribute('aria-modal', 'true');
+    this.overlay.setAttribute('aria-label', 'Buscar poemas');
     this.overlay.innerHTML = unwrapSafeHTML(`
       <div class="search-overlay-content">
         <button class="search-overlay-close" id="search-close-btn" aria-label="Fechar busca">&times;</button>
@@ -635,8 +690,11 @@ export const searchOverlay = {
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.overlay.classList.contains('active')) {
+      if (!this.overlay?.classList.contains('active')) return;
+      if (e.key === 'Escape') {
         this.close();
+      } else if (e.key === 'Tab') {
+        this.trapFocus(e);
       }
     });
   },
@@ -657,6 +715,8 @@ export const searchOverlay = {
     };
 
     const hasUrlCriteria = Boolean(effectiveQuery) || this.hasActiveFilters();
+
+    if (!wasActive) this.returnFocusTarget = document.activeElement;
 
     this.overlay.classList.add('active');
     this.overlay.style.display = 'flex';
@@ -692,7 +752,7 @@ export const searchOverlay = {
     }
   },
 
-  close(fromPopState = false) {
+  close(fromPopState = false, { keepHistory = false } = {}) {
     if (this.overlay && this.overlay.classList.contains('active')) {
       this.overlay.classList.remove('active');
       this.overlay.style.display = 'none';
@@ -719,13 +779,19 @@ export const searchOverlay = {
         detail: { query: '', filters: { ...this.filters }, results: null }
       }));
 
+      // Ao navegar para um resultado, quem abriu a busca vai deixar de existir
+      if (keepHistory) return;
+
+      const returnTarget = this.returnFocusTarget;
+      if (returnTarget?.isConnected) returnTarget.focus?.({ preventScroll: true });
+
       if (fromPopState !== true) {
         if (this.pushedState) {
           history.back();
         } else {
-          const url = new URL(window.location);
-          SEARCH_URL_PARAMS.forEach(p => url.searchParams.delete(p));
-          history.replaceState({ ...history.state, searchOpen: false }, '', url);
+          this.clearSearchEntry();
+          // Só a URL mudou: um popstate futuro para ela não precisa re-renderizar
+          syncRouteKey();
         }
       }
     }

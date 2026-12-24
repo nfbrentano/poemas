@@ -76,7 +76,7 @@ export const favorites = {
     robots: 'noindex, nofollow'
   },
 
-  async render(container) {
+  async render(container, _params, { signal } = {}) {
     const baseUrl = import.meta.env.BASE_URL;
 
     // Atualiza metadados com noindex, nofollow (RNF02, RNF03, CA09)
@@ -114,6 +114,7 @@ export const favorites = {
     } catch {
       published = [];
     }
+    if (signal?.aborted) return;
 
     let pendingImportRaw = null;
     try {
@@ -484,6 +485,7 @@ export const favorites = {
               reader.onerror = () => reject(reader.error);
               reader.readAsText(file);
             });
+          if (signal?.aborted) return;
           runManualImport(text);
         } catch {
           toast.show('Erro ao ler o arquivo selecionado.', 'error');

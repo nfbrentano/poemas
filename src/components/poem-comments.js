@@ -5,6 +5,8 @@ let currentPoemId = null;
 let commentsLoading = false;
 let commentsLoaded = false;
 let activeContainer = null;
+// Muda a cada init/cleanup: respostas pedidas por um poema anterior são descartadas
+let generation = 0;
 
 export const PoemComments = {
   openForm(container = activeContainer || document) {
@@ -50,6 +52,7 @@ export const PoemComments = {
     if (!poemId) return;
     if (commentsLoading || (commentsLoaded && poemId === currentPoemId)) return;
     commentsLoading = true;
+    const requestGeneration = generation;
 
     let comments = [];
     let error = null;
@@ -67,13 +70,14 @@ export const PoemComments = {
       querySnapshot.forEach((doc) => {
         comments.push(doc.data());
       });
-      commentsLoaded = true;
+      if (requestGeneration === generation) commentsLoaded = true;
     } catch (err) {
       error = err;
       console.error('Error loading comments:', err);
     } finally {
-      commentsLoading = false;
+      if (requestGeneration === generation) commentsLoading = false;
     }
+    if (requestGeneration !== generation) return;
 
     const listEl = root.querySelector('#comments-list');
     if (!listEl) return;
@@ -172,6 +176,7 @@ export const PoemComments = {
         btn.innerText = 'Enviando...';
       }
 
+      const submitGeneration = generation;
       let error = null;
       try {
         const { db } = await import('../utils/firebase.js');
@@ -210,12 +215,14 @@ export const PoemComments = {
       } else {
         toast.show('Sua nota foi enviada e aguarda moderação.', 'success');
         commentForm.reset();
-        this.closeForm(container);
+        // Não fechar o formulário de outro poema aberto durante o envio
+        if (submitGeneration === generation) this.closeForm(container);
       }
     });
   },
 
   cleanup() {
+    generation += 1;
     currentPoemId = null;
     commentsLoading = false;
     commentsLoaded = false;

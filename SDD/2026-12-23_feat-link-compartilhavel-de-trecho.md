@@ -1,7 +1,7 @@
 # [FEAT] Link compartilhável para um trecho do poema
 
-> **Status:** Rascunho · **Prioridade geral:** P2
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão · **Prioridade geral:** P2
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -39,10 +39,10 @@
 
 ## Critérios de Aceitação / Entregas
 
-- [ ] **CA01:** Dado que selecionei os versos 3 a 6, quando compartilho, então o link termina em `?versos=3-6` e não contém o texto.
-- [ ] **CA02:** Dado esse link, quando é aberto, então os versos 3 a 6 ficam visíveis e destacados.
-- [ ] **CA03:** Dado `?versos=999` ou `?versos=abc`, então o poema abre sem destaque e sem erro no console.
-- [ ] **CA04:** Dado o link com parâmetro, então a canonical é `/poema/<slug>/` e não há animação com "reduzir movimento".
+- [x] **CA01:** Dado que selecionei os versos 3 a 6, quando compartilho, então o link termina em `?versos=3-6` e não contém o texto.
+- [x] **CA02:** Dado esse link, quando é aberto, então os versos 3 a 6 ficam visíveis e destacados.
+- [x] **CA03:** Dado `?versos=999` ou `?versos=abc`, então o poema abre sem destaque e sem erro no console.
+- [x] **CA04:** Dado o link com parâmetro, então a canonical é `/poema/<slug>/` e não há animação com "reduzir movimento".
 
 ## O que a atividade não inclui
 

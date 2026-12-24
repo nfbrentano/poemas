@@ -12,7 +12,7 @@ export default {
     title: 'Sobre Natanael Fernando Gatti Brentano — Poeta',
     description: 'Biografia, influências e trajetória poética de Natanael Fernando Gatti Brentano.'
   },
-  async render(container) {
+  async render(container, _params, { signal } = {}) {
     const canonicalAboutUrl = `${SITE_URL}/sobre/`;
     const breadcrumbItems = [
       { name: 'Início', url: `${SITE_URL}/` },
@@ -57,6 +57,7 @@ export default {
       try {
         const settingsRef = collection(db, 'site_settings');
         const settingsSnap = await getDocs(settingsRef);
+        if (signal?.aborted) return;
         const settings = settingsSnap.docs.map(doc => ({ key: doc.id, value: doc.data().value }));
 
         if (settings.length > 0) {
@@ -79,6 +80,7 @@ export default {
       // Buscar total de poemas publicados para manter o marco dinâmico via poems-store
       try {
         const publishedPoems = await getPublishedPoems();
+        if (signal?.aborted) return;
         const count = Array.isArray(publishedPoems) ? publishedPoems.length : null;
 
         if (count !== null) {
@@ -101,6 +103,7 @@ export default {
         const { getFirebaseAuth, getFirebaseStorage } = await import('../utils/firebase.js');
         const auth = await getFirebaseAuth();
         const initAdminUI = () => {
+          if (signal?.aborted) return;
           if (!auth.currentUser) {
             localStorage.removeItem('has_admin_session');
             return;

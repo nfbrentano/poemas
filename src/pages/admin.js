@@ -7,11 +7,12 @@ export { attachPoemsToComments, formatCommentPoemHtml } from './admin/comment-he
 export default {
   meta: { title: 'Dashboard Admin', robots: 'noindex, nofollow' },
 
-  async render(container, _params) {
+  async render(container, _params, { signal } = {}) {
     // Check Auth
     const session = await getAdminSession();
+    if (signal?.aborted) return;
     if (!session) {
-      navigateTo('/login');
+      navigateTo('/login', { replace: true });
       return;
     }
     
@@ -59,30 +60,39 @@ export default {
     
     if (view === 'dashboard') {
       const { renderDashboard } = await import('./admin/dashboard.js');
+      if (signal?.aborted) return;
       await renderDashboard(contentDiv);
     } else if (view === 'list') {
       const { renderList } = await import('./admin/list.js');
+      if (signal?.aborted) return;
       await renderList(contentDiv);
     } else if (view === 'collections') {
       const { renderCollections } = await import('./admin/collections.js');
+      if (signal?.aborted) return;
       await renderCollections(contentDiv);
     } else if (view === 'editor') {
       const { renderEditor } = await import('./admin/editor.js');
+      if (signal?.aborted) return;
       await renderEditor(contentDiv, urlParams.get('id'));
     } else if (view === 'analytics') {
       const { default: Analytics } = await import('./analytics.js');
+      if (signal?.aborted) return;
       await Analytics.render(contentDiv);
     } else if (view === 'emails' || view === 'campaigns') {
       const { renderEmailHistory } = await import('./admin/emails.js');
+      if (signal?.aborted) return;
       await renderEmailHistory(contentDiv);
     } else if (view === 'subscribers') {
       const { renderSubscribers } = await import('./admin/subscribers.js');
+      if (signal?.aborted) return;
       await renderSubscribers(contentDiv);
     } else if (view === 'comments') {
       const { renderComments } = await import('./admin/comments.js');
+      if (signal?.aborted) return;
       await renderComments(contentDiv);
     } else if (view === 'errors') {
       const { renderErrorLogs } = await import('./admin/errors.js');
+      if (signal?.aborted) return;
       await renderErrorLogs(contentDiv);
     }
 

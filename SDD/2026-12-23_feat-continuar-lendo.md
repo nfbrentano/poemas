@@ -1,7 +1,7 @@
 # [FEAT] Bloco "Continuar lendo" na Home
 
-> **Status:** Rascunho · **Prioridade geral:** P2
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão · **Prioridade geral:** P2
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -40,11 +40,11 @@
 
 ## Critérios de Aceitação / Entregas
 
-- [ ] **CA01:** Dado que li "Mar", quando abro a Home, então vejo "Continuar lendo: Mar".
-- [ ] **CA02:** Dado que li o 2º poema de uma coleção, então há o atalho para o 3º; no último, o atalho não aparece.
-- [ ] **CA03:** Dado que dispensei o bloco, então ele só volta depois de uma nova leitura.
-- [ ] **CA04:** Dado um item despublicado no histórico, então ele não é exibido; sem histórico, não há bloco nem espaço vazio.
-- [ ] **CA05:** Dada a Home, então não há leitura adicional no Firestore e o histórico não aparece no HTML estático.
+- [x] **CA01:** Dado que li "Mar", quando abro a Home, então vejo "Continuar lendo: Mar".
+- [x] **CA02:** Dado que li o 2º poema de uma coleção, então há o atalho para o 3º; no último, o atalho não aparece.
+- [x] **CA03:** Dado que dispensei o bloco, então ele só volta depois de uma nova leitura.
+- [x] **CA04:** Dado um item despublicado no histórico, então ele não é exibido; sem histórico, não há bloco nem espaço vazio.
+- [x] **CA05:** Dada a Home, então não há leitura adicional no Firestore e o histórico não aparece no HTML estático.
 
 ## O que a atividade não inclui
 

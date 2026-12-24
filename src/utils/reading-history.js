@@ -5,6 +5,8 @@
 
 export const READING_HISTORY_KEY = 'poemas_reading_history_v1';
 export const MAX_HISTORY_ITEMS = 8;
+/** Marca de que o bloco "Continuar lendo" da Home foi dispensado; uma nova leitura a apaga. */
+export const CONTINUE_READING_DISMISSED_KEY = 'poemas_continue_reading_dismissed_v1';
 
 /**
  * Obtém o histórico de poemas lidos ordenado do mais recente para o mais antigo.
@@ -32,9 +34,10 @@ export function getReadingHistory() {
  * @param {string} params.slug
  * @param {string} params.title
  * @param {string} [params.collectionSlug] - slug da coleção em que o poema foi lido (opcional; usado pelo bloco "Continuar lendo" para sugerir o próximo da série)
- * @returns {Array<{ slug: string, title: string, readAt: string, collectionSlug?: string }>}
+ * @param {string} [params.nextSlug] - próximo poema na ordem da coleção, como exibido na página; '' quando é o último
+ * @returns {Array<{ slug: string, title: string, readAt: string, collectionSlug?: string, nextSlug?: string }>}
  */
-export function recordReading({ slug, title, collectionSlug }) {
+export function recordReading({ slug, title, collectionSlug, nextSlug }) {
   if (!slug || typeof slug !== 'string') return getReadingHistory();
 
   try {
@@ -52,10 +55,12 @@ export function recordReading({ slug, title, collectionSlug }) {
 
     if (collectionSlug && typeof collectionSlug === 'string' && collectionSlug.trim()) {
       newItem.collectionSlug = collectionSlug.trim();
+      if (typeof nextSlug === 'string') newItem.nextSlug = nextSlug.trim();
     }
 
     const updated = [newItem, ...filtered].slice(0, MAX_HISTORY_ITEMS);
     localStorage.setItem(READING_HISTORY_KEY, JSON.stringify(updated));
+    localStorage.removeItem(CONTINUE_READING_DISMISSED_KEY);
     return updated;
   } catch (err) {
     console.warn('[ReadingHistory] Falha ao salvar leitura no localStorage:', err);

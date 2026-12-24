@@ -12,8 +12,20 @@ import { renderPoemMarkup, renderSeriesBannerMarkup, renderPoemNavInnerMarkup } 
 import { resolveCollectionContextForPoem } from '../utils/collection-order.js';
 import { isFavorite, toggleFavorite } from '../utils/favorites.js';
 import { recordReading } from '../utils/reading-history.js';
+import { parseVerseRange, getSelectedVerseRange, buildExcerptUrl, highlightVerses, withoutVerseParam } from '../utils/verse-link.js';
+import { scrollBehavior } from '../utils/motion.js';
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// Onde setas e arrastos pertencem ao próprio controle, não à troca de poema (RF06)
+const OWN_GESTURE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="slider"], [role="dialog"], ' +
+  '.bottom-sheet, .bottom-sheet-overlay, .card-preview-modal, .immersive-control-panel, .poem-narration-player';
+// Camadas abertas por cima do poema: enquanto houver uma, o poema não muda
+const OPEN_LAYER_SELECTOR = '.bottom-sheet.active, .card-preview-modal.active, .search-overlay.active';
+
+function isNavigationGestureBlocked(target) {
+  return Boolean(target?.closest?.(OWN_GESTURE_SELECTOR) || document.querySelector(OPEN_LAYER_SELECTOR));
+}
 
 function throttle(func, limit) {
   let inThrottle;
@@ -81,7 +93,10 @@ export default {
     isExportingQuote = false;
     quoteText = '';
   },
-  async render(container, params) {
+  async render(container, params, { signal } = {}) {
+    // Verdadeiro quando outra navegação começou: nada mais deve tocar o DOM (RF03)
+    const isStale = () => Boolean(signal?.aborted);
+    this.meta = { title: 'Poema' };
     document.body.classList.add('poem-page-active');
     const slug = params.slug;
     let requestedCollectionSlug = params?.colecao || '';
@@ -185,6 +200,7 @@ export default {
 
       if (poem && requestedCollectionSlug) {
         seriesContext = await resolveSeriesContext(poem);
+        if (isStale()) return;
         if (seriesContext) {
           prevSlug = seriesContext.prevSlug;
           nextSlug = seriesContext.nextSlug;
@@ -291,6 +307,7 @@ export default {
       } catch (storeErr) {
         console.warn('[Poem] Falha ao consultar poems-store:', storeErr);
       }
+      if (isStale()) return;
 
       // 2. Fallback para Firestore se não encontrado completo no store
       if (!poem) {
@@ -336,6 +353,7 @@ export default {
           error = err;
           console.error('[Poem] Error:', error);
         }
+        if (isStale()) return;
       }
 
       // Fallback para acervo local (_lightweight ou offline) se Firestore também não retornou
@@ -368,10 +386,12 @@ export default {
         } catch (localErr) {
           console.warn('[Poem] Falha no fallback local:', localErr);
         }
+        if (isStale()) return;
       }
 
       if (error || !poem) {
         console.warn('[Poem] Poem not found or error occurred');
+        this.meta = { title: 'Página não encontrada', robots: 'noindex' };
         setNotFoundSEO();
         container.innerHTML = unwrapSafeHTML(`
           <div class="not-found-page fade-in">
@@ -417,12 +437,14 @@ export default {
             console.warn(e);
           }
         }
+        if (isStale()) return;
 
         collectionsData = resolvedCols;
       }
 
       if (requestedCollectionSlug) {
         seriesContext = await resolveSeriesContext(poem);
+        if (isStale()) return;
         if (seriesContext) {
           prevSlug = seriesContext.prevSlug;
           nextSlug = seriesContext.nextSlug;
@@ -451,6 +473,9 @@ export default {
         ? `${path}?colecao=${encodeURIComponent(seriesContext.collectionSlug)}`
         : path;
     };
+
+    // O router usa este título na aba e no anúncio para leitores de tela (RF04)
+    this.meta = { title: poem.title || 'Poema' };
 
     // Rastrear visualização do poema
     trackPageView('/poema/' + poem.slug, poem.id);
@@ -531,6 +556,14 @@ export default {
 
     setupStanzaAnimation();
 
+    // Link de trecho (?versos=3-6): destaca e rola até os versos; valor inválido é ignorado
+    const poemTextElement = container.querySelector('#poem-text');
+    const excerpt = poemTextElement &&
+      parseVerseRange(params.versos, poemTextElement.querySelectorAll('.line-reveal').length);
+    if (excerpt) {
+      highlightVerses(poemTextElement, excerpt).scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' });
+    }
+
     // Histórico de Leitura Local (RF03, RNF01, CA04, CA05, CA07)
     let hasRecordedReading = false;
     const tryRecordReading = () => {
@@ -538,7 +571,12 @@ export default {
       if (!poem || !poem.slug) return;
       if (poem.status && poem.status !== 'published') return;
       hasRecordedReading = true;
-      recordReading({ slug: poem.slug, title: poem.title, collectionSlug: requestedCollectionSlug || undefined });
+      recordReading({
+        slug: poem.slug,
+        title: poem.title,
+        collectionSlug: requestedCollectionSlug || undefined,
+        nextSlug: seriesContext?.nextSlug
+      });
     };
 
     if (readingTimer) clearTimeout(readingTimer);
@@ -625,7 +663,7 @@ export default {
     }
 
     // Sharing Logic
-    const shareUrl = window.location.href;
+    const shareUrl = withoutVerseParam(window.location.href);
     const shareText = `Leia "${poem.title}", um poema de Natanael Fernando Gatti Brentano:`;
 
     document.querySelectorAll('[data-platform]').forEach(btn => {
@@ -781,6 +819,7 @@ export default {
     const poemBody = document.getElementById('poem-body') || document.getElementById('poem-text');
     const tooltip = document.getElementById('highlight-tooltip');
     let selectedText = '';
+    let selectedVerses = null;
 
     const mobileSelectionToolbar = document.getElementById('mobile-selection-toolbar');
     const mobileShareSelectionBtn = document.getElementById('mobile-share-selection-btn');
@@ -806,6 +845,7 @@ export default {
       }
 
       selectedText = selection.toString().trim();
+      selectedVerses = getSelectedVerseRange(range, poemBody);
 
       if (selectedText.length >= 8 && selectedText.length <= 1500) {
         if (/Mobi|Android/i.test(navigator.userAgent)) {
@@ -848,11 +888,11 @@ export default {
           await navigator.share({
             title: poem.title,
             text: `"${selectedText}" — Natanael Fernando Gatti Brentano`,
-            url: window.location.href
+            url: buildExcerptUrl(poem.slug, selectedVerses)
           });
         } catch (_err) {}
       } else {
-        const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${window.location.href}`;
+        const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${buildExcerptUrl(poem.slug, selectedVerses)}`;
         navigator.clipboard.writeText(textToShare).then(() => {
           toast.show('Trecho copiado!', 'success');
         });
@@ -870,7 +910,7 @@ export default {
     });
 
     document.getElementById('highlight-share-btn')?.addEventListener('click', () => {
-      const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${window.location.href}`;
+      const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${buildExcerptUrl(poem.slug, selectedVerses)}`;
       const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(textToShare)}`;
       window.open(url, '_blank', 'noopener,noreferrer');
       window.getSelection()?.removeAllRanges();
@@ -975,6 +1015,9 @@ export default {
     // Atalhos de teclado
     handleKeydown = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      // Cmd/Ctrl/Alt + tecla são atalhos do navegador (ex.: Cmd+← é "Voltar")
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isNavigationGestureBlocked(e.target)) return;
 
       switch(e.key) {
         case 'Escape':
@@ -1043,12 +1086,15 @@ export default {
     let touchStartX = 0;
     let touchStartY = 0;
     let touchStartTime = 0;
+    let isSwipeBlocked = false;
     handleTouchStart = e => {
+      isSwipeBlocked = isNavigationGestureBlocked(e.target);
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       touchStartTime = Date.now();
     };
     handleTouchEnd = e => {
+      if (isSwipeBlocked) return;
       const deltaX = touchStartX - e.changedTouches[0].clientX;
       const deltaY = touchStartY - e.changedTouches[0].clientY;
       const elapsedTime = Date.now() - touchStartTime;
@@ -1155,6 +1201,7 @@ export default {
         const { getFirebaseAuth } = await import('../utils/firebase.js');
         const auth = await getFirebaseAuth();
         const initUI = () => {
+          if (isStale()) return;
           if (!auth.currentUser) {
             localStorage.removeItem('has_admin_session');
             return;
@@ -1214,12 +1261,15 @@ export default {
       deferredIdleId = null;
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const isIsolatedVitest = typeof process !== 'undefined' && Boolean(process.env?.VITEST) && !globalThis.__ALLOW_DEFERRED_POEM_FEATURES_IN_TEST__;
-      if (isOffline || isIsolatedVitest) {
+      if (isOffline || isIsolatedVitest || isStale()) {
         return;
       }
       // 1. Reactions
       import('../utils/reactions.js').then(({ loadReactions, toggleReaction, EMOJIS }) => {
+        if (isStale()) return;
         const updateReactionUI = (counts, userReactions) => {
+          // O container é reaproveitado: não pintar contagens deste poema sobre outro
+          if (isStale()) return;
           EMOJIS.forEach(emoji => {
             const btn = container.querySelector(`.reaction-btn[data-emoji="${emoji}"]`);
             const countEl = container.querySelector(`.reaction-count[data-count="${emoji}"]`);
@@ -1279,6 +1329,7 @@ export default {
               limit(20)
             );
             const relatedSnap = await getDocs(relatedQ);
+            if (isStale()) return;
             let relatedDocs = [];
             relatedSnap.forEach(d => {
               if (d.id !== poem.id) {

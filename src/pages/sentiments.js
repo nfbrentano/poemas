@@ -10,7 +10,7 @@ export const sentiments = {
     title: 'Poemas por Sentimento — Natanael Fernando Gatti Brentano',
     description: 'Explore todos os sentimentos e temas dos poemas de Natanael Fernando Gatti Brentano.'
   },
-  async render(container) {
+  async render(container, _params, { signal } = {}) {
     const isPrerendered = container.getAttribute('data-prerendered') === '/sentimentos';
 
     if (!isPrerendered) {
@@ -53,6 +53,7 @@ export const sentiments = {
     } catch (e) {
       console.error('[Sentiments] Error fetching poems:', e);
     }
+    if (signal?.aborted) return;
 
     // RF07 & RF08: Listar sentimentos indexáveis com pelo menos 3 poemas
     const list = Array.from(sentimentMap.values())

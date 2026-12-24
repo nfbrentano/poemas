@@ -56,8 +56,9 @@ export const filterChips = {
     `;
   },
 
-  async init(container, activeTags = [], initialPoems = null) {
+  async init(container, activeTags = [], initialPoems = null, { signal } = {}) {
     const { tags } = await this.fetchMetadata(initialPoems);
+    if (signal?.aborted) return;
     
     const tagsContainer = container.querySelector('#dynamic-tags');
 
