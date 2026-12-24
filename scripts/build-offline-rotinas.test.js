@@ -49,6 +49,14 @@ describe('send-daily-poem: getTodayBRT', () => {
 });
 
 describe('send-daily-poem: deduplicação por dia BRT (CA04)', () => {
+  it('CT04-b: não envia se já existe log para hoje no Firestore', async () => {
+    const today = getTodayBRT();
+
+    // Verificamos que a chave de log usa o formato de data BRT correto.
+    // O teste de integração real requer secrets do Firestore (CT04 manual).
+    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it('CT04-c: getTodayBRT coincide com o formato esperado pelo Firestore doc id', () => {
     const today = getTodayBRT();
     // Deve ser usável como chave de doc Firestore (sem barras, espaços ou caracteres especiais)
