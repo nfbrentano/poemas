@@ -2203,6 +2203,22 @@ html.immersive-mode #immersive-btn {
   }
 }
 
+/* Trecho aberto por link compartilhado (?versos=) */
+.line-reveal.verse-highlight {
+  background-color: var(--accent-muted);
+  animation: verse-highlight-in 1.2s ease-out;
+}
+
+@keyframes verse-highlight-in {
+  from { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line-reveal.verse-highlight {
+    animation: none;
+  }
+}
+
 /* Stanza Separators */
 .stanza + .stanza::before {
   content: '·';

@@ -12,6 +12,8 @@ import { renderPoemMarkup, renderSeriesBannerMarkup, renderPoemNavInnerMarkup } 
 import { resolveCollectionContextForPoem } from '../utils/collection-order.js';
 import { isFavorite, toggleFavorite } from '../utils/favorites.js';
 import { recordReading } from '../utils/reading-history.js';
+import { parseVerseRange, getSelectedVerseRange, buildExcerptUrl, highlightVerses, withoutVerseParam } from '../utils/verse-link.js';
+import { scrollBehavior } from '../utils/motion.js';
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -554,6 +556,14 @@ export default {
 
     setupStanzaAnimation();
 
+    // Link de trecho (?versos=3-6): destaca e rola até os versos; valor inválido é ignorado
+    const poemTextElement = container.querySelector('#poem-text');
+    const excerpt = poemTextElement &&
+      parseVerseRange(params.versos, poemTextElement.querySelectorAll('.line-reveal').length);
+    if (excerpt) {
+      highlightVerses(poemTextElement, excerpt).scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' });
+    }
+
     // Histórico de Leitura Local (RF03, RNF01, CA04, CA05, CA07)
     let hasRecordedReading = false;
     const tryRecordReading = () => {
@@ -648,7 +658,7 @@ export default {
     }
 
     // Sharing Logic
-    const shareUrl = window.location.href;
+    const shareUrl = withoutVerseParam(window.location.href);
     const shareText = `Leia "${poem.title}", um poema de Natanael Fernando Gatti Brentano:`;
 
     document.querySelectorAll('[data-platform]').forEach(btn => {
@@ -804,6 +814,7 @@ export default {
     const poemBody = document.getElementById('poem-body') || document.getElementById('poem-text');
     const tooltip = document.getElementById('highlight-tooltip');
     let selectedText = '';
+    let selectedVerses = null;
 
     const mobileSelectionToolbar = document.getElementById('mobile-selection-toolbar');
     const mobileShareSelectionBtn = document.getElementById('mobile-share-selection-btn');
@@ -829,6 +840,7 @@ export default {
       }
 
       selectedText = selection.toString().trim();
+      selectedVerses = getSelectedVerseRange(range, poemBody);
 
       if (selectedText.length >= 8 && selectedText.length <= 1500) {
         if (/Mobi|Android/i.test(navigator.userAgent)) {
@@ -871,11 +883,11 @@ export default {
           await navigator.share({
             title: poem.title,
             text: `"${selectedText}" — Natanael Fernando Gatti Brentano`,
-            url: window.location.href
+            url: buildExcerptUrl(poem.slug, selectedVerses)
           });
         } catch (_err) {}
       } else {
-        const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${window.location.href}`;
+        const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${buildExcerptUrl(poem.slug, selectedVerses)}`;
         navigator.clipboard.writeText(textToShare).then(() => {
           toast.show('Trecho copiado!', 'success');
         });
@@ -893,7 +905,7 @@ export default {
     });
 
     document.getElementById('highlight-share-btn')?.addEventListener('click', () => {
-      const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${window.location.href}`;
+      const textToShare = `"${selectedText}" — Natanael Fernando Gatti Brentano\n${buildExcerptUrl(poem.slug, selectedVerses)}`;
       const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(textToShare)}`;
       window.open(url, '_blank', 'noopener,noreferrer');
       window.getSelection()?.removeAllRanges();
