@@ -1,7 +1,7 @@
 import { navigateTo, syncRouteKey } from '../router.js';
 import { normalizeForSearch, escapeHtml, stripHtml, unwrapSafeHTML } from '../utils/html.js';
 import { getPublishedPoems } from '../utils/poems-store.js';
-import { curatedCollections, poemCurationMap } from '../data/collections.js';
+import { curatedCollections, poemCurationMap, enrichCollectionsWithCurated } from '../data/collections.js';
 import { slugifyTag, formatTag } from '../utils/tags.js';
 
 const DEFAULT_SENTIMENT_OPTIONS = [
@@ -194,6 +194,38 @@ export const searchOverlay = {
     return Boolean(f.col || f.sent || f.tam || f.audio);
   },
 
+  /** Opções de coleção com o que o Firestore renomeou, ocultou ou criou. */
+  populateCollectionFilter(firestoreCols = []) {
+    const colSelect = this.overlay?.querySelector('#search-filter-collection');
+    if (!colSelect) return;
+
+    const options = enrichCollectionsWithCurated(firestoreCols).map(c => {
+      const opt = document.createElement('option');
+      opt.value = c.slug;
+      opt.textContent = c.name || formatTag(c.slug);
+      return opt;
+    });
+    const allOption = colSelect.options[0];
+    colSelect.replaceChildren(allOption, ...options);
+    this.syncFilterControlsFromState();
+  },
+
+  async loadCollectionOptions() {
+    if (this.collectionsLoaded || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    try {
+      const { db } = await import('../utils/firebase.js');
+      const { collection, getDocs } = await import('firebase/firestore');
+      const snap = await getDocs(collection(db, 'collections'));
+      const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      // Lista vazia não é cacheada: tenta de novo na próxima abertura
+      if (docs.length === 0) return;
+      this.collectionsLoaded = true;
+      this.populateCollectionFilter(docs);
+    } catch (error) {
+      console.warn('Falha ao carregar coleções para o filtro da busca:', error);
+    }
+  },
+
   populateDynamicFilters(poems = []) {
     const sentSelect = this.overlay?.querySelector('#search-filter-sentiment');
     if (!sentSelect) return;
@@ -244,7 +276,16 @@ export const searchOverlay = {
     const lenSelect = this.overlay.querySelector('#search-filter-length');
     const audioCheckbox = this.overlay.querySelector('#search-filter-audio');
 
-    if (colSelect) colSelect.value = this.filters.col || '';
+    if (colSelect) {
+      // Slug vindo da URL que ainda não está nas opções (coleção só do Firestore)
+      if (this.filters.col && !Array.from(colSelect.options).some(o => o.value === this.filters.col)) {
+        const opt = document.createElement('option');
+        opt.value = this.filters.col;
+        opt.textContent = formatTag(this.filters.col) || this.filters.col;
+        colSelect.appendChild(opt);
+      }
+      colSelect.value = this.filters.col || '';
+    }
     if (sentSelect) {
       if (this.filters.sent && !Array.from(sentSelect.options).some(o => o.value === this.filters.sent)) {
         const opt = document.createElement('option');
@@ -737,6 +778,9 @@ export const searchOverlay = {
       input.value = effectiveQuery;
     }
     this.syncFilterControlsFromState();
+
+    // Sem await: os resultados não dependem da lista de coleções
+    this.loadCollectionOptions();
 
     // Lazy load cache
     await this.loadAllPoems();
