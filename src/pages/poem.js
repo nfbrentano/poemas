@@ -571,7 +571,12 @@ export default {
       if (!poem || !poem.slug) return;
       if (poem.status && poem.status !== 'published') return;
       hasRecordedReading = true;
-      recordReading({ slug: poem.slug, title: poem.title, collectionSlug: requestedCollectionSlug || undefined });
+      recordReading({
+        slug: poem.slug,
+        title: poem.title,
+        collectionSlug: requestedCollectionSlug || undefined,
+        nextSlug: seriesContext?.nextSlug
+      });
     };
 
     if (readingTimer) clearTimeout(readingTimer);

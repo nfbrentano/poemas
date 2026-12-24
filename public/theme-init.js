@@ -34,4 +34,17 @@
       metaThemeColor.setAttribute('content', themeColors[mode]);
     }
   } catch (e) {}
+
+  // Reserva o espaço do bloco "Continuar lendo" antes de a Home ser hidratada (evita salto de layout)
+  try {
+    if (localStorage.getItem('poemas_continue_reading_dismissed_v1') !== 'true') {
+      var last = JSON.parse(localStorage.getItem('poemas_reading_history_v1') || '[]')[0];
+      if (last && last.slug) {
+        document.documentElement.classList.add('has-reading-history');
+        if (last.collectionSlug && last.nextSlug !== '') {
+          document.documentElement.classList.add('has-reading-next');
+        }
+      }
+    }
+  } catch (e) {}
 })();
