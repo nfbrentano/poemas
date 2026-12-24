@@ -56,6 +56,36 @@ export function computeBuildHash(outDir, bundle = {}) {
 }
 
 /**
+ * Lê os assets de /assets/ gerados pelo Vite e retorna os que devem entrar no pré-cache do SW.
+ * Inclui apenas index-*.css e index-*.js (entrada principal) para ficar abaixo de 1 MB (RNF01).
+ * @param {string} outDir
+ * @returns {string[]}
+ */
+export function collectCriticalAssets(outDir) {
+  const assetsDir = path.join(outDir, 'assets');
+  if (!fs.existsSync(assetsDir)) return [];
+  const files = fs.readdirSync(assetsDir);
+  return files
+    .filter(f => /^index-[^.]+\.(css|js)$/.test(f))
+    .map(f => `/assets/${f}`);
+}
+
+/**
+ * Injeta a lista de assets críticos no STATIC_ASSETS do dist/sw.js (RF02/CA02).
+ * Substitui o marcador `/* __VITE_ASSETS__ *\/` pela lista gerada.
+ * @param {string} swContent
+ * @param {string[]} assets
+ * @returns {string}
+ */
+export function injectStaticAssets(swContent, assets) {
+  if (typeof swContent !== 'string' || !Array.isArray(assets) || assets.length === 0) return swContent;
+  const marker = '/* __VITE_ASSETS__ */';
+  if (!swContent.includes(marker)) return swContent;
+  const lines = assets.map(a => `  '${a}',`).join('\n');
+  return swContent.replace(marker, lines);
+}
+
+/**
  * Plugin Vite que atualiza CACHE_NAME em dist/sw.js automaticamente ao final do build (RF04, CA05).
  * @param {{ outDir?: string, buildVersion?: string }} [options]
  */
@@ -78,9 +108,12 @@ export function swVersionPlugin(options = {}) {
       if (!fs.existsSync(swDistPath)) return null;
       const original = fs.readFileSync(swDistPath, 'utf-8');
       const buildVersion = options.buildVersion || computeBuildHash(outDir, bundleFileKeys);
-      const stamped = stampServiceWorkerCacheName(original, buildVersion);
-      if (stamped !== original) {
-        fs.writeFileSync(swDistPath, stamped, 'utf-8');
+      let result = stampServiceWorkerCacheName(original, buildVersion);
+      // RF02/CA02: injetar assets críticos do build no pré-cache do SW
+      const criticalAssets = collectCriticalAssets(outDir);
+      result = injectStaticAssets(result, criticalAssets);
+      if (result !== original) {
+        fs.writeFileSync(swDistPath, result, 'utf-8');
       }
       return buildVersion;
     }
