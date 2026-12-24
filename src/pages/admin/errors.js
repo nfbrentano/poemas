@@ -1,4 +1,4 @@
-import { listDocs, updateDocById, deleteDocById } from './data.js';
+import { listDocs, countDocs, updateDocById, deleteDocById } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { debounce } from './debounce.js';
 
@@ -160,6 +160,44 @@ function normalizeTimestamp(val) {
   return String(val);
 }
 
+const PAGE_SIZE = 200;
+
+const normalizeLog = (item) => ({
+  ...item,
+  created_at: normalizeTimestamp(item.created_at),
+  status: item.status || 'open',
+  source: item.source || 'frontend',
+  category: item.category || 'runtime',
+  severity: item.severity || 'error'
+});
+
+/** Todos os registros que atendem ao filtro (para ações em lote e exportações). */
+async function listAllLogs(filters) {
+  const res = await listDocs('error_logs', { where: filters });
+  if (res.error) throw res.error;
+  return (res.data || []).map(normalizeLog)
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+}
+
+/** Indicadores contados no servidor, para quando a lista está paginada. */
+async function fetchServerKpis() {
+  const since = (ms) => new Date(Date.now() - ms).toISOString();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const results = await Promise.all([
+    countDocs('error_logs'),
+    countDocs('error_logs', { where: [['status', '==', 'open']] }),
+    countDocs('error_logs', { where: [['status', 'in', ['resolved', 'ignored']]] }),
+    countDocs('error_logs', { where: [['created_at', '>=', since(dayMs)]] }),
+    countDocs('error_logs', { where: [['created_at', '>=', since(7 * dayMs)]] }),
+    countDocs('error_logs', { where: [['source', '==', 'frontend']] }),
+    countDocs('error_logs', { where: [['source', 'in', ['backend:functions', 'backend:scripts']]] })
+  ]);
+  const failed = results.find(r => r.error);
+  if (failed) throw failed.error;
+  const [total, openCount, resolvedOrIgnoredCount, last24hCount, last7dCount, frontendCount, backendCount] = results.map(r => r.data);
+  return { total, openCount, resolvedOrIgnoredCount, last24hCount, last7dCount, frontendCount, backendCount };
+}
+
 /**
  * Renderiza a tela de Observabilidade de Erros (`/admin?view=errors`) (RF06, RF07, RF09).
  * @param {HTMLElement} container
@@ -168,17 +206,11 @@ export async function renderErrorLogs(container) {
   container.innerHTML = unwrapSafeHTML('<div class="loading">Carregando observabilidade de erros...</div>');
 
   try {
-    const res = await listDocs('error_logs', { orderBy: ['created_at', 'desc'] });
+    const res = await listDocs('error_logs', { orderBy: ['created_at', 'desc'], limit: PAGE_SIZE, paged: true });
     if (res.error) throw res.error;
 
-    let logs = (res.data || []).map(item => ({
-      ...item,
-      created_at: normalizeTimestamp(item.created_at),
-      status: item.status || 'open',
-      source: item.source || 'frontend',
-      category: item.category || 'runtime',
-      severity: item.severity || 'error'
-    }));
+    let logs = (res.data || []).map(normalizeLog);
+    let { cursor, hasMore } = res;
 
     // Garante ordenação decrescente por data (CA08)
     logs.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
@@ -211,7 +243,8 @@ export async function renderErrorLogs(container) {
       };
     };
 
-    const kpis = computeKpis(logs);
+    let serverKpis = hasMore ? await fetchServerKpis() : null;
+    const kpis = serverKpis || computeKpis(logs);
 
     container.innerHTML = unwrapSafeHTML(`
       <style>
@@ -390,7 +423,7 @@ export async function renderErrorLogs(container) {
         <!-- Contador de Resultados -->
         <div style="font-size: 0.85rem; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; padding: 0 4px; flex-wrap: wrap; gap: 8px;">
           <div>
-            Mostrando <strong id="error-results-count" style="color: var(--text-primary);">0</strong> de <strong id="error-total-count">${logs.length}</strong> registros
+            Mostrando <strong id="error-results-count" style="color: var(--text-primary);">0</strong> de <strong id="error-total-count">${serverKpis ? serverKpis.total : logs.length}</strong> registros
           </div>
           <div style="display: flex; gap: var(--space-xs); align-items: center; flex-wrap: wrap;">
             <button id="quick-resolve-all-open-btn" type="button" style="font-size: 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--success); background: transparent; color: var(--success); border-radius: 4px; cursor: pointer;" title="Marca todos os erros com status 'open' como 'resolved'">
@@ -398,6 +431,11 @@ export async function renderErrorLogs(container) {
             </button>
             <span id="copy-feedback-toast" style="color: var(--success); font-size: 0.8rem; display: none;">✔ Operação realizada com sucesso!</span>
           </div>
+        </div>
+
+        <div id="error-cut-notice" role="status" style="display: ${hasMore ? 'flex' : 'none'}; gap: var(--space-xs); align-items: center; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-muted);">
+          <span id="error-cut-text"></span>
+          <button type="button" id="load-more-errors-btn" class="btn-secondary" style="cursor: pointer;">Carregar mais</button>
         </div>
 
         <!-- Tabela Responsiva (modern-web-guidance: responsive-table) -->
@@ -544,8 +582,25 @@ export async function renderErrorLogs(container) {
 
     container.querySelector('#close-error-dialog-btn')?.addEventListener('click', closeDialog);
 
-    const refreshKpisUI = () => {
-      const updated = computeKpis(logs);
+    const updateCutNotice = () => {
+      const notice = container.querySelector('#error-cut-notice');
+      if (!notice) return;
+      notice.style.display = hasMore ? 'flex' : 'none';
+      container.querySelector('#error-cut-text').textContent =
+        `Só os ${logs.length} registros mais recentes estão carregados: a busca e os filtros valem apenas para eles.`;
+    };
+
+    const refreshKpisUI = async () => {
+      if (hasMore) {
+        try {
+          serverKpis = await fetchServerKpis();
+        } catch (err) {
+          console.warn('[Errors] Não foi possível atualizar os indicadores:', err);
+        }
+      } else {
+        serverKpis = null;
+      }
+      const updated = serverKpis || computeKpis(logs);
       const openEl = container.querySelector('#kpi-open-errors');
       const r24El = container.querySelector('#kpi-recent-24h');
       const r7dEl = container.querySelector('#kpi-recent-7d');
@@ -560,8 +615,25 @@ export async function renderErrorLogs(container) {
       if (r7dEl) r7dEl.textContent = `${updated.last7dCount} nos últimos 7 dias`;
       if (splitEl) splitEl.textContent = `${updated.frontendCount} Front · ${updated.backendCount} Back`;
       if (resEl) resEl.textContent = String(updated.resolvedOrIgnoredCount);
-      if (totalCountEl) totalCountEl.textContent = String(logs.length);
+      if (totalCountEl) totalCountEl.textContent = String(serverKpis ? serverKpis.total : logs.length);
+      updateCutNotice();
     };
+
+    updateCutNotice();
+    container.querySelector('#load-more-errors-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      const next = await listDocs('error_logs', { orderBy: ['created_at', 'desc'], limit: PAGE_SIZE, after: cursor, paged: true });
+      btn.disabled = false;
+      if (next.error) {
+        alert(`Erro ao carregar mais registros: ${next.error.message || next.error}`);
+        return;
+      }
+      logs = logs.concat((next.data || []).map(normalizeLog));
+      ({ cursor, hasMore } = next);
+      await refreshKpisUI();
+      applyFilters();
+    });
 
     const formatBadgeStatus = (status) => {
       if (status === 'resolved') {
@@ -795,8 +867,20 @@ export async function renderErrorLogs(container) {
     });
 
     // Limpar todos os resolvidos/ignorados em lote (D02)
+    // Os registros em aberto/tratados, inclusive os que ficaram fora da página carregada
+    const collectLogs = async (statuses) => {
+      if (!hasMore) return logs.filter(l => statuses.includes(l.status || 'open'));
+      try {
+        return await listAllLogs([['status', 'in', statuses]]);
+      } catch (err) {
+        alert(`Erro ao carregar os registros: ${err.message || err}`);
+        return null;
+      }
+    };
+
     clearResolvedBtn?.addEventListener('click', async () => {
-      const toRemove = logs.filter(l => l.status === 'resolved' || l.status === 'ignored');
+      const toRemove = await collectLogs(['resolved', 'ignored']);
+      if (!toRemove) return;
       if (toRemove.length === 0) return;
 
       await Promise.all(toRemove.map(item => deleteDocById('error_logs', item.id)));
@@ -864,7 +948,9 @@ export async function renderErrorLogs(container) {
     // Exportar para IA / Gemini (RF01 / CA01)
     const exportGeminiBtn = container.querySelector('#export-gemini-btn');
     exportGeminiBtn?.addEventListener('click', async () => {
-      const markdown = formatBulkErrorsMarkdown(logs);
+      const openLogs = await collectLogs(['open']);
+      if (!openLogs) return;
+      const markdown = formatBulkErrorsMarkdown(openLogs);
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           await navigator.clipboard.writeText(markdown);
@@ -877,8 +963,9 @@ export async function renderErrorLogs(container) {
 
     // Baixar JSON de erros em aberto (RF03 / CA02)
     const exportJsonBtn = container.querySelector('#export-json-btn');
-    exportJsonBtn?.addEventListener('click', () => {
-      const openLogs = logs.filter(l => (l.status || 'open') === 'open');
+    exportJsonBtn?.addEventListener('click', async () => {
+      const openLogs = await collectLogs(['open']);
+      if (!openLogs) return;
       const jsonStr = JSON.stringify(openLogs, null, 2);
       const today = new Date().toISOString().slice(0, 10);
       downloadTextFile(`erros-em-aberto-${today}.json`, jsonStr, 'application/json;charset=utf-8');
@@ -919,7 +1006,8 @@ export async function renderErrorLogs(container) {
     // Resolução rápida de todos os erros em aberto (RF05 / CA04)
     const quickResolveAllBtn = container.querySelector('#quick-resolve-all-open-btn');
     quickResolveAllBtn?.addEventListener('click', async () => {
-      const openItems = logs.filter(l => (l.status || 'open') === 'open');
+      const openItems = await collectLogs(['open']);
+      if (!openItems) return;
       if (openItems.length === 0) {
         alert('Nenhum erro em aberto no momento.');
         return;
@@ -937,6 +1025,8 @@ export async function renderErrorLogs(container) {
         if (!error) {
           resolvedCount++;
           item.status = 'resolved';
+          const loaded = logs.find(l => l.id === item.id);
+          if (loaded) loaded.status = 'resolved';
         }
       }
 

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('./pages/admin/data.js', () => ({
-  listDocs: vi.fn()
+  listDocs: vi.fn(),
+  countDocs: vi.fn(async () => ({ data: 0 }))
 }));
 
 import { renderDashboard } from './pages/admin/dashboard.js';

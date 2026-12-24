@@ -1,6 +1,7 @@
-import { listDocs, getDocById, insertDocs, updateDocById, deleteCollectionWithRelations, replaceCollectionPoems, uploadFile, getPublicFileUrl } from './data.js';
+import { listDocs, getDocById, insertDocs, updateDocById, deleteCollectionWithRelations, replaceCollectionPoems, renameCollectionSlug, uploadFile, getPublicFileUrl } from './data.js';
 import { escapeHtml, sanitizeUrl, unwrapSafeHTML } from '../../utils/html.js';
 import { countPoemsByCollection, formatPoemCount } from './collection-counts.js';
+import { curatedCollections } from '../../data/collections.js';
 import {
   moveItem,
   moveItemUp,
@@ -46,7 +47,7 @@ export async function renderCollections(container) {
                   ${formatPoemCount(poemCounts, c.id)}
                 </span>
               </div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-ui); margin-top: 4px;">Slug: ${escapeHtml(c.slug)}</div>
+              <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-ui); margin-top: 4px;">Slug: ${escapeHtml(c.slug)}${c.hidden ? ' · <strong>Oculta do site</strong>' : ''}</div>
               <p style="color: var(--text-secondary); font-size: 0.85rem; margin-top: var(--space-2xs); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4;">${escapeHtml(c.description || 'Sem descrição.')}</p>
             </div>
             
@@ -90,7 +91,9 @@ export async function renderCollections(container) {
           // Um clique duplo não vale como confirmação
           if (e.detail > 1 || btn.disabled) return;
           if (!confirmState) {
-            btn.innerText = 'Confirmar?';
+            // Excluir uma coleção da curadoria não a tira do site: a versão padrão reaparece
+            const isCurated = curatedCollections.some(c => c.id === btn.dataset.id || c.slug === cols.find(x => x.id === btn.dataset.id)?.slug);
+            btn.innerText = isCurated ? 'Confirmar? (a versão padrão volta ao site; para tirar, use "Ocultar")' : 'Confirmar?';
             btn.style.color = '#fff';
             btn.style.backgroundColor = 'var(--error)';
             btn.style.padding = '0.2rem 0.5rem';
@@ -200,6 +203,11 @@ export async function renderCollections(container) {
                 </div>
               </div>
               
+              <label style="display: flex; align-items: center; gap: var(--space-2xs); font-size: 0.85rem; color: var(--text-secondary); cursor: pointer;">
+                <input type="checkbox" id="col-hidden" ${col.hidden ? 'checked' : ''} style="width: auto;">
+                Ocultar do site (vale também para as coleções da curadoria)
+              </label>
+
               <!-- Poem checklist -->
               <div>
                 <label style="display: block; margin-bottom: var(--space-3xs); color: var(--text-secondary); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">Associar Poemas</label>
@@ -681,14 +689,39 @@ export async function renderCollections(container) {
             name: nameInput.value.trim(),
             slug: slugInput.value.trim(),
             description: container.querySelector('#col-description').value.trim(),
-            image_url: imgUrlInput.value.trim() || null
+            image_url: imgUrlInput.value.trim() || null,
+            hidden: container.querySelector('#col-hidden').checked
           };
+
+          const abortSave = (message) => {
+            alert(message);
+            saveBtn.innerText = colId ? 'Salvar Alterações' : 'Criar Coleção';
+            saveBtn.disabled = false;
+          };
+
+          const { data: sameSlug, error: slugError } = await listDocs('collections', { where: [['slug', '==', payload.slug]] });
+          if (slugError) {
+            abortSave('Não foi possível verificar o link (slug): ' + slugError.message);
+            return;
+          }
+          if ((sameSlug || []).some(c => c.slug === payload.slug && c.id !== colId)) {
+            abortSave('Já existe uma coleção com este link (slug). Escolha outro.');
+            return;
+          }
+
+          const oldSlug = colId && col.slug && col.slug !== payload.slug ? col.slug : null;
+          if (oldSlug) {
+            // Guardado para a curadoria não recriar a coleção antiga e para o link antigo continuar valendo
+            payload.previous_slugs = [...new Set([...(col.previous_slugs || []), oldSlug])].filter(s => s !== payload.slug);
+          }
           
           let colIdToUse = colId;
           let colError = null;
           
           if (colId) {
-            const res = await updateDocById('collections', colId, payload);
+            const res = oldSlug
+              ? await renameCollectionSlug(colId, payload, oldSlug)
+              : await updateDocById('collections', colId, payload);
             colError = res.error;
           } else {
             payload.created_at = new Date().toISOString();
@@ -698,9 +731,7 @@ export async function renderCollections(container) {
           }
           
           if (colError) {
-            alert('Erro ao salvar coleção: ' + colError.message);
-            saveBtn.innerText = colId ? 'Salvar Alterações' : 'Criar Coleção';
-            saveBtn.disabled = false;
+            abortSave('Erro ao salvar coleção: ' + colError.message);
             return;
           }
           

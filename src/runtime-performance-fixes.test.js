@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   orderBy: vi.fn((field, dir) => ({ __orderBy: [field, dir] })),
   limit: vi.fn((n) => ({ __limit: n })),
   listDocs: vi.fn(),
+  countDocs: vi.fn(),
   initializeApp: vi.fn(() => ({ __app: true })),
   getApps: vi.fn(() => []),
   getFirestore: vi.fn(() => ({ __db: true })),
@@ -54,6 +55,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('./pages/admin/data.js', () => ({
   listDocs: (...args) => mocks.listDocs(...args),
+  countDocs: (...args) => mocks.countDocs(...args),
 }));
 
 vi.mock('./router.js', () => ({
@@ -179,23 +181,19 @@ describe('Vazamento de eventos, Analytics, Cache-First e Referer (SDD 2026-11-24
   });
 
   describe('CT04 & CA05: Limites nas queries do Dashboard Admin e most-read-sync', () => {
-    it('aplica limit: 2500 em page_views e limit: 200 em poem_comments/error_logs no dashboard', async () => {
+    it('aplica limit: 2500 em page_views e conta poem_comments/error_logs no servidor no dashboard', async () => {
       mocks.listDocs.mockResolvedValue({ data: [], error: null });
+      mocks.countDocs.mockResolvedValue({ data: 0, error: null });
 
       await renderDashboard(container);
 
-      expect(mocks.listDocs).toHaveBeenCalledWith(
-        'poem_comments',
-        expect.objectContaining({ limit: 200 })
-      );
+      expect(mocks.countDocs).toHaveBeenCalledWith('poem_comments', expect.anything());
       expect(mocks.listDocs).toHaveBeenCalledWith(
         'page_views',
         expect.objectContaining({ limit: 2500 })
       );
-      expect(mocks.listDocs).toHaveBeenCalledWith(
-        'error_logs',
-        expect.objectContaining({ limit: 200 })
-      );
+      expect(mocks.countDocs).toHaveBeenCalledWith('error_logs', expect.anything());
+      expect(mocks.listDocs).not.toHaveBeenCalledWith('error_logs', expect.anything());
     });
 
     it('syncMostReadSetting limita a 2500 no fallback de page_views antigos', async () => {

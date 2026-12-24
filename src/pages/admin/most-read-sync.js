@@ -7,6 +7,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * `site_settings/most_read` document (without view counts) when executed by an authenticated admin.
  * Acts as the fallback source for builds when CI admin credentials are absent (D01).
  *
+ * With `readBudget`, `recentViews` (everything since `loadedSince`) is complemented with at most
+ * that many older page_views and no other page_views read happens (dashboard read ceiling).
+ *
  * @param {object} [options]
  * @returns {Promise<{ synced: boolean, poems: Array<object> }>}
  */
@@ -14,6 +17,8 @@ export async function syncMostReadSetting({
   dbInstance = null,
   poems = null,
   recentViews = null,
+  loadedSince = null,
+  readBudget = null,
   days = MOST_READ_DAYS,
   limit = MOST_READ_LIMIT,
   now = new Date(),
@@ -81,6 +86,14 @@ export async function syncMostReadSetting({
       viewsToProcess = (snapRecent?.docs || []).map(d => d.data());
     }
 
+    const hasBudget = typeof readBudget === 'number';
+    if (hasBudget && readBudget > 0 && loadedSince) {
+      const snapBefore = await gDocs(
+        qFn(cFn(db, 'page_views'), wFn('created_at', '<', loadedSince), oFn('created_at', 'desc'), lFn(readBudget))
+      );
+      viewsToProcess = [...viewsToProcess, ...(snapBefore?.docs || []).map(d => d.data())];
+    }
+
     let mostRead = computeMostReadPoems({
       poems: publishedPoems,
       pageViews: viewsToProcess,
@@ -89,7 +102,7 @@ export async function syncMostReadSetting({
       now: nowMs
     });
 
-    if (mostRead.length < limit) {
+    if (mostRead.length < limit && !hasBudget) {
       const snapOlder = await gDocs(
         qFn(cFn(db, 'page_views'), wFn('created_at', '<', sinceIso), oFn('created_at', 'desc'), lFn(2500))
       );

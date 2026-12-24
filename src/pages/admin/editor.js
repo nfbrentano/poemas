@@ -35,14 +35,24 @@ export async function renderEditor(container, id) {
 
   let allCollections = [];
   let linkedCollectionIds = [];
+  // O que não pôde ser lido. Gravar com dados parciais apagaria vínculos ou o próprio texto.
+  const loadErrors = [];
 
   if (id) {
     container.innerHTML = '<div class="loading">Carregando poema...</div>';
-    const [{ data: poemData }, { data: allColsData }, { data: poemRelationsData }] = await Promise.all([
+    const [
+      { data: poemData, error: poemError },
+      { data: allColsData, error: colsError },
+      { data: poemRelationsData, error: relationsError }
+    ] = await Promise.all([
       getDocById('poems', id),
       listDocs('collections'),
       listDocs('collection_poems', { where: [['poem_id', '==', id]] })
     ]);
+
+    if (poemError || !poemData) loadErrors.push(poemError ? 'o poema' : 'o poema (não encontrado)');
+    if (colsError) loadErrors.push('as coleções');
+    if (relationsError) loadErrors.push('os vínculos com coleções');
 
     if (poemData) {
       poem = { ...poem, ...poemData };
@@ -51,9 +61,11 @@ export async function renderEditor(container, id) {
     allCollections = allColsData || [];
     linkedCollectionIds = (poemRelationsData || []).map(r => r.collection_id).filter(Boolean);
   } else {
-    const { data: allColsData } = await listDocs('collections');
+    const { data: allColsData, error: colsError } = await listDocs('collections');
+    if (colsError) loadErrors.push('as coleções');
     allCollections = allColsData || [];
   }
+  const loadFailed = loadErrors.length > 0;
 
   const collectionsHtml = allCollections.length > 0 ? allCollections.map(c => {
     const isChecked = linkedCollectionIds.includes(c.id) ||
@@ -87,6 +99,7 @@ export async function renderEditor(container, id) {
     </aside>
 
     <form id="editor-form" style="font-family: var(--font-ui);">
+      ${loadFailed ? `<div id="editor-load-error" class="error" role="alert" style="grid-column: 1 / -1;">Não foi possível carregar ${escapeHtml(loadErrors.join(', '))}. A gravação está bloqueada para não apagar dados: recarregue a página para tentar de novo.</div>` : ''}
       <div class="editor-layout">
         <div class="editor-pane">
           <div style="display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-lg);">
@@ -236,8 +249,8 @@ export async function renderEditor(container, id) {
             <span id="autosave-status" style="font-size: 0.78rem; color: var(--text-muted); font-family: var(--font-ui); margin-right: auto;"></span>
             <a href="${import.meta.env.BASE_URL}admin" data-link class="btn-secondary" style="padding: 0.75rem 1.5rem; color: var(--text-secondary);">Cancelar</a>
             ${poem.status === 'published' && id ? `<button type="button" class="btn-secondary" id="send-poem-push-btn" style="padding: 0.75rem 1.5rem; border-color: var(--accent-subtle); color: var(--accent-subtle); border-radius: 2px;">🔔 Enviar Push</button>` : ''}
-            <button type="submit" class="btn-primary" id="save-btn" style="padding: 0.75rem 1.5rem; background: var(--border-strong); color: var(--text-primary); border-radius: 2px;">Gravar Alterações</button>
-            ${poem.status === 'draft' ? `<button type="button" class="btn-primary" id="publish-btn" style="padding: 0.75rem 1.5rem; background: var(--success); color: #fff; border-radius: 2px; font-weight: 500;">Publicar Agora</button>` : ''}
+            <button type="submit" class="btn-primary" id="save-btn" ${loadFailed ? 'disabled' : ''} style="padding: 0.75rem 1.5rem; background: var(--border-strong); color: var(--text-primary); border-radius: 2px;">Gravar Alterações</button>
+            ${poem.status === 'draft' && !loadFailed ? `<button type="button" class="btn-primary" id="publish-btn" style="padding: 0.75rem 1.5rem; background: var(--success); color: #fff; border-radius: 2px; font-weight: 500;">Publicar Agora</button>` : ''}
           </div>
         </div>
 
@@ -462,8 +475,23 @@ export async function renderEditor(container, id) {
     return true;
   };
 
+  // Rascunho encontrado e ainda sem decisão (restaurar ou descartar): o autosave não grava por cima
+  let draftPending = false;
+  // Depois de gravar no servidor, um autosave atrasado não pode recriar o rascunho
+  let draftClosed = false;
+
+  const discardSavedDraft = () => {
+    draftClosed = true;
+    if (!draftPending) clearDraft(id);
+  };
+
   // Mecanismo de Autosave Local com Debounce (RF01, CA01)
   const triggerAutosave = debounce(() => {
+    if (loadFailed || draftClosed) return;
+    if (draftPending) {
+      if (autosaveStatus) autosaveStatus.textContent = 'Autosave pausado: restaure ou descarte o rascunho.';
+      return;
+    }
     const data = getFormData();
     saveDraft(id, data);
     hasUnsavedChanges = true;
@@ -543,10 +571,24 @@ export async function renderEditor(container, id) {
     cb.addEventListener('change', onFieldChange);
   });
 
+  const setAudio = (url) => {
+    audioUrlInput.value = url || '';
+    if (url) {
+      audioPreviewPlayer.src = sanitizeUrl(url);
+    } else {
+      audioPreviewPlayer.removeAttribute('src');
+    }
+    audioPreviewPlayer.load();
+    audioFileName.textContent = url ? 'Áudio vinculado' : '';
+    audioPreviewContainer.style.display = url ? 'flex' : 'none';
+    removeAudioBtn.style.display = url ? 'inline-block' : 'none';
+  };
+
   // Verificação e Restauração de Rascunho Local ao Abrir o Editor (RF02, CA02, CA03)
-  const existingDraft = loadDraft(id);
-  if (existingDraft && hasDraftDifference(poem, existingDraft)) {
+  const existingDraft = loadFailed ? null : loadDraft(id);
+  if (existingDraft && hasDraftDifference({ ...getFormData(), id }, existingDraft)) {
     if (draftRecoveryBanner && draftBannerText) {
+      draftPending = true;
       const savedDate = existingDraft.savedAt ? new Date(existingDraft.savedAt) : new Date();
       const formattedDate = savedDate.toLocaleDateString('pt-BR', {
         day: '2-digit',
@@ -564,6 +606,11 @@ export async function renderEditor(container, id) {
       const endSpan = document.createElement('span');
       endSpan.textContent = '). Deseja restaurá-lo?';
       draftBannerText.append(labelSpan, timeStrong, endSpan);
+      if (poem.updated_at && existingDraft.savedAt && new Date(poem.updated_at) > new Date(existingDraft.savedAt)) {
+        const newerSpan = document.createElement('strong');
+        newerSpan.textContent = ` Atenção: o poema foi alterado no servidor depois deste rascunho (${formatSiteDateTime(poem.updated_at)}); restaurar substitui essas alterações.`;
+        draftBannerText.append(newerSpan);
+      }
       draftRecoveryBanner.style.display = 'block';
 
       if (restoreDraftBtn) {
@@ -601,6 +648,8 @@ export async function renderEditor(container, id) {
             writtenLocationInput.value = existingDraft.written_location || '';
           }
 
+          if (existingDraft.audio_url !== undefined) setAudio(existingDraft.audio_url);
+
           // Restaura coleções selecionadas
           if (Array.isArray(existingDraft.collection_ids)) {
             container.querySelectorAll('.poem-collection-checkbox').forEach(cb => {
@@ -615,6 +664,7 @@ export async function renderEditor(container, id) {
           updateMetrics();
 
           draftRecoveryBanner.style.display = 'none';
+          draftPending = false;
           hasUnsavedChanges = true;
           if (autosaveStatus) autosaveStatus.textContent = 'Rascunho local restaurado.';
         });
@@ -623,8 +673,11 @@ export async function renderEditor(container, id) {
       if (discardDraftBtn) {
         discardDraftBtn.addEventListener('click', () => {
           clearDraft(id);
+          draftPending = false;
           draftRecoveryBanner.style.display = 'none';
           if (autosaveStatus) autosaveStatus.textContent = 'Rascunho local descartado.';
+          // O que foi digitado com o aviso aberto passa a ser salvo agora
+          if (hasUnsavedChanges) triggerAutosave();
         });
       }
     }
@@ -767,6 +820,13 @@ export async function renderEditor(container, id) {
     return messages;
   };
 
+  const syncCollections = async (poemId, collectionIds) => {
+    const { error } = await syncPoemCollections(poemId, collectionIds);
+    if (!error) return '';
+    console.error('Erro ao sincronizar coleções:', error);
+    return `O poema foi salvo, mas os vínculos com coleções não foram atualizados (${error.message || error}). Grave novamente.`;
+  };
+
   // Submissão do Formulário (Salvar Alterações)
   const saveChanges = async () => {
     const btn = document.getElementById('save-btn');
@@ -848,26 +908,27 @@ export async function renderEditor(container, id) {
     }
 
     // Sincroniza vínculos de coleções (RF04, CA05)
-    if (poemId) {
-      await syncPoemCollections(poemId, selectedCollectionIds);
-    }
+    const syncWarning = poemId ? await syncCollections(poemId, selectedCollectionIds) : '';
 
     // Limpa rascunho local após sucesso no Firestore (RF03, CA04)
-    clearDraft(id);
+    discardSavedDraft();
     hasUnsavedChanges = false;
     window.removeEventListener('beforeunload', handleBeforeUnload);
 
     if (toNotify && poemId) {
       const messages = await sendNotifications(poemId, toNotify, (label) => { btn.innerText = label; });
-      alert(`Obra publicada!\n${messages.join('\n')}`);
+      alert(['Obra publicada!', ...messages, syncWarning].filter(Boolean).join('\n'));
+    } else if (syncWarning) {
+      alert(syncWarning);
     }
 
-    navigateTo('/admin');
+    // Com vínculos pendentes, reabre o editor para gravar de novo
+    navigateTo(syncWarning ? `/admin?view=editor&id=${encodeURIComponent(poemId)}` : '/admin');
   };
 
   document.getElementById('editor-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (isBusy) return;
+    if (isBusy || loadFailed) return;
     isBusy = true;
     try {
       await saveChanges();
@@ -959,12 +1020,10 @@ export async function renderEditor(container, id) {
       }
 
       // Sincroniza vínculos de coleções (RF04, CA05)
-      if (poemId) {
-        await syncPoemCollections(poemId, selectedCollectionIds);
-      }
+      const syncWarning = poemId ? await syncCollections(poemId, selectedCollectionIds) : '';
 
       // Limpa rascunho local após sucesso no Firestore (RF03, CA04)
-      clearDraft(id);
+      discardSavedDraft();
       hasUnsavedChanges = false;
       window.removeEventListener('beforeunload', handleBeforeUnload);
 
@@ -975,14 +1034,14 @@ export async function renderEditor(container, id) {
           { newsletter: shouldSendNewsletter, push: shouldSendPush },
           (label) => { publishBtn.innerText = label; }
         );
-        if (messages.length === 0) {
+        if (messages.length === 0 && !syncWarning) {
           alert('Obra publicada com sucesso! Nenhuma notificação foi enviada.');
         } else {
-          alert(`Obra publicada!\n${messages.join('\n')}`);
+          alert(['Obra publicada!', ...messages, syncWarning].filter(Boolean).join('\n'));
         }
       }
 
-      navigateTo('/admin');
+      navigateTo(syncWarning ? `/admin?view=editor&id=${encodeURIComponent(poemId)}` : '/admin');
     };
 
     publishBtn.addEventListener('click', async (e) => {

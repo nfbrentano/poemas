@@ -1,4 +1,4 @@
-import { listDocs, deletePoemWithRelations } from './data.js';
+import { listDocs, countDocs, deletePoemWithRelations } from './data.js';
 import { navigateTo } from '../../router.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { debounce } from './debounce.js';
@@ -10,15 +10,25 @@ export async function renderList(container) {
     
     try {
       const thirtyDaysAgoIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const viewsWhere = [['created_at', '>=', thirtyDaysAgoIso]];
+      const viewsLimit = 5000;
       const [poemsRes, viewsRes] = await Promise.all([
         listDocs('poems'),
-        listDocs('page_views', { where: [['created_at', '>=', thirtyDaysAgoIso]], limit: 5000 })
+        listDocs('page_views', { where: viewsWhere, orderBy: ['created_at', 'desc'], limit: viewsLimit })
       ]);
       
       if (poemsRes.error) throw poemsRes.error;
       
       const poems = poemsRes.data || [];
       const views = viewsRes.data || [];
+      
+      let viewsNotice = '';
+      if (views.length >= viewsLimit) {
+        const { data: total } = await countDocs('page_views', { where: viewsWhere });
+        if (total === null || total === undefined || total > views.length) {
+          viewsNotice = `As visualizações consideram apenas os ${views.length} acessos mais recentes${total ? ` de ${total}` : ''} dos últimos 30 dias.`;
+        }
+      }
       
       const viewCounts = {};
       views.forEach(v => {
@@ -65,6 +75,8 @@ export async function renderList(container) {
             </div>
             <button type="button" id="export-xml-btn" ${poems.length ? '' : 'disabled'} title="Baixa um XML (formato WordPress) com todas as obras, inclusive rascunhos e agendadas" style="font-size: 0.8rem; padding: 0.35rem 0.8rem; border: 1px solid var(--border-strong); border-radius: 2px; background: transparent; color: var(--text-primary); cursor: pointer; font-family: var(--font-ui);">Exportar XML</button>
           </div>
+          
+          ${viewsNotice ? `<p id="list-views-cut" role="status" style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">${viewsNotice}</p>` : ''}
           
           <div style="overflow-x: auto;">
             <table style="width: 100%; border-collapse: collapse; text-align: left; min-width: 600px;">

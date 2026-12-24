@@ -252,6 +252,9 @@ Verso doze da terceira estrofe`;
       await renderEditor(container, 'poem-save-test');
       await tick();
 
+      // Com o aviso sem resposta o rascunho é preservado (SDD 2026-12-23); aqui ele é restaurado
+      container.querySelector('#restore-draft-btn').click();
+
       const form = container.querySelector('#editor-form');
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await tick();
@@ -260,7 +263,7 @@ Verso doze da terceira estrofe`;
         'poems',
         'poem-save-test',
         expect.objectContaining({
-          title: 'Poema Para Gravar',
+          title: 'Poema Para Gravar Modificado',
           slug: 'poema-para-gravar'
         })
       );

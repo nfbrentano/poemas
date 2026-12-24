@@ -13,6 +13,7 @@ import { createFakeDb } from './test-utils/fake-firestore.js';
 
 vi.mock('./pages/admin/data.js', () => ({
   listDocs: vi.fn(),
+  countDocs: vi.fn(async () => ({ data: 0 })),
   updateDocById: vi.fn(),
   deleteDocById: vi.fn()
 }));
@@ -24,7 +25,7 @@ import {
   parseErrorIdsFromInput
 } from './pages/admin/errors.js';
 import { renderDashboard } from './pages/admin/dashboard.js';
-import { listDocs, updateDocById, deleteDocById } from './pages/admin/data.js';
+import { listDocs, countDocs, updateDocById, deleteDocById } from './pages/admin/data.js';
 
 describe('Observabilidade de Erros Front-end e Back-end (SDD 2026-11-11)', () => {
   beforeEach(() => {
@@ -392,14 +393,8 @@ describe('Observabilidade de Erros Front-end e Back-end (SDD 2026-11-11)', () =>
 
   describe('CT11 & CA11: Indicador de erros em aberto no Dashboard principal', () => {
     it('exibe a contagem de erros em aberto no card do Dashboard com link para ?view=errors', async () => {
-      listDocs.mockImplementation((col) => {
-        if (col === 'error_logs') {
-          return Promise.resolve({
-            data: [{ id: 'e1', status: 'open' }, { id: 'e2', status: 'open' }, { id: 'e3', status: 'open' }, { id: 'e4', status: 'open' }]
-          });
-        }
-        return Promise.resolve({ data: [] });
-      });
+      listDocs.mockResolvedValue({ data: [] });
+      countDocs.mockImplementation(async (col) => ({ data: col === 'error_logs' ? 4 : 0 }));
 
       const container = document.createElement('div');
       await renderDashboard(container);

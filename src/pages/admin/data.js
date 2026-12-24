@@ -1,5 +1,5 @@
 import { db, getFirebaseAuth, getFirebaseStorage, getFirebaseFunctions } from '../../utils/firebase.js';
-import { collection, query, where, orderBy, limit, getDocs, getDoc, doc, setDoc, addDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, startAfter, getCountFromServer, getDocs, getDoc, doc, setDoc, addDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
 import { invalidatePoemsCache } from '../../utils/poems-store.js';
@@ -34,15 +34,31 @@ export async function signOutAdmin() {
  * Lista documentos. `where` é uma lista de [campo, operador, valor] e `orderBy` é [campo, 'asc' | 'desc'].
  * Com `single: true` devolve só o primeiro documento (ou null). Cada documento traz `id` do Firestore.
  * Atenção: `where: [['id', '==', x]]` filtra pelo CAMPO `id`, não pelo ID do documento.
+ * Com `paged: true` (exige `limit`) devolve também `cursor`, a repassar em `after`, e `hasMore`.
  */
-export async function listDocs(collectionName, { where: filters = [], orderBy: order, limit: max, single = false } = {}) {
+export async function listDocs(collectionName, { where: filters = [], orderBy: order, limit: max, after, paged = false, single = false } = {}) {
   try {
     const constraints = filters.map(([field, op, value]) => where(field, op, value));
     if (order) constraints.push(orderBy(order[0], order[1]));
-    if (max) constraints.push(limit(max));
+    if (after) constraints.push(startAfter(after));
+    // Na paginação, um documento a mais revela se há próxima página
+    if (max) constraints.push(limit(paged ? max + 1 : max));
     const snapshot = await getDocs(query(collection(db, collectionName), ...constraints));
-    const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-    return { data: single ? (data[0] ?? null) : data, error: null };
+    const docs = paged && max ? snapshot.docs.slice(0, max) : snapshot.docs;
+    const data = docs.map(d => ({ id: d.id, ...d.data() }));
+    const page = paged ? { cursor: docs[docs.length - 1] ?? null, hasMore: snapshot.docs.length > docs.length } : {};
+    return { data: single ? (data[0] ?? null) : data, error: null, ...page };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
+/** Total de documentos, contado no servidor (sem baixar os documentos). Devolve { data, error }. */
+export async function countDocs(collectionName, { where: filters = [] } = {}) {
+  try {
+    const constraints = filters.map(([field, op, value]) => where(field, op, value));
+    const snapshot = await getCountFromServer(query(collection(db, collectionName), ...constraints));
+    return { data: snapshot.data().count, error: null };
   } catch (error) {
     return { data: null, error };
   }
@@ -194,6 +210,37 @@ export async function deleteCollectionWithRelations(collectionId, { collectionSl
 
     batch.delete(doc(db, 'collections', collectionId));
     await batch.commit();
+    invalidatePoemsCache();
+    return { error: null };
+  } catch (error) {
+    return { error };
+  }
+}
+
+/**
+ * Salva a coleção com um slug novo e troca o antigo em `poems.collection_slugs`.
+ * Até 450 poemas é um único writeBatch; a coleção vai no último lote, para uma falha poder ser repetida.
+ * @param {string} collectionId
+ * @param {object} payload Campos da coleção, já com o slug novo
+ * @param {string} oldSlug
+ * @returns {Promise<{ error: Error | null }>}
+ */
+export async function renameCollectionSlug(collectionId, payload, oldSlug) {
+  try {
+    const snapshot = await getDocs(query(collection(db, 'poems'), where('collection_slugs', 'array-contains', oldSlug)));
+    const nowIso = new Date().toISOString();
+    const size = 450;
+    let start = 0;
+    do {
+      const batch = writeBatch(db);
+      snapshot.docs.slice(start, start + size).forEach(d => {
+        const slugs = (d.data()?.collection_slugs || []).map(s => (s === oldSlug ? payload.slug : s));
+        batch.update(doc(db, 'poems', d.id), { collection_slugs: [...new Set(slugs)], updated_at: nowIso });
+      });
+      start += size;
+      if (start >= snapshot.docs.length) batch.update(doc(db, 'collections', collectionId), payload);
+      await batch.commit();
+    } while (start < snapshot.docs.length);
     invalidatePoemsCache();
     return { error: null };
   } catch (error) {

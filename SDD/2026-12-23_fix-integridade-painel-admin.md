@@ -1,7 +1,7 @@
 # [FIX] Painel admin: não perder dados ao editar e mostrar números completos
 
-> **Status:** Rascunho · **Prioridade geral:** P1
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão · **Prioridade geral:** P1
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -45,11 +45,38 @@
 
 ## Critérios de Aceitação / Entregas
 
-- [ ] **CA01:** Dado que a leitura de coleções falha, quando o editor abre, então há mensagem de erro e o botão de gravar fica desabilitado.
-- [ ] **CA02:** Dado um rascunho local pendente, quando digito antes de escolher, então o rascunho não é sobrescrito.
-- [ ] **CA03:** Dada uma coleção em ordem automática, quando adiciono um poema, então ela continua automática.
-- [ ] **CA04:** Dada uma coleção renomeada, então nenhum poema mantém o slug antigo e o site mostra uma única coleção.
-- [ ] **CA05:** Dado mais de 2.500 registros em `page_views`, então o dashboard mostra os dias mais recentes e informa o corte.
+- [x] **CA01:** Dado que a leitura de coleções falha, quando o editor abre, então há mensagem de erro e o botão de gravar fica desabilitado.
+- [x] **CA02:** Dado um rascunho local pendente, quando digito antes de escolher, então o rascunho não é sobrescrito.
+- [x] **CA03:** Dada uma coleção em ordem automática, quando adiciono um poema, então ela continua automática.
+- [x] **CA04:** Dada uma coleção renomeada, então nenhum poema mantém o slug antigo e o site mostra uma única coleção.
+- [x] **CA05:** Dado mais de 2.500 registros em `page_views`, então o dashboard mostra os dias mais recentes e informa o corte.
+
+### Como foi verificado (2026-12-24)
+
+Testes automatizados com o Firestore simulado. **Não houve conferência no painel contra dados reais** (exige login de administrador).
+
+| CA | Evidência |
+|----|-----------|
+| CA01 | `src/admin-integrity.test.js`: falha em poema, coleções ou vínculos mostra o erro, desabilita "Gravar" e não escreve; erro de sincronização é informado. |
+| CA02 | Idem: digitar com o aviso aberto não altera o rascunho; restauração traz o áudio; aviso de servidor mais novo. |
+| CA03 | Idem: `order: null` quando as relações irmãs não têm ordem numérica. |
+| CA04 | `src/admin-integrity.test.js` e `src/admin-data-queries.test.js`: migração dos poemas, slug duplicado, curadoria sem duplicata, página pública do slug antigo e da coleção oculta. |
+| CA05 | Idem: consulta `desc` com limite, aviso do corte no dashboard, na lista e nas estatísticas, e orçamento de leitura dos "mais lidos". |
+
+## Comportamento implementado
+
+- Se o poema, as coleções ou os vínculos não puderem ser lidos, o editor não grava nada até a página ser recarregada.
+- Com o aviso de recuperação aberto, o autosave fica pausado e "Gravar" não apaga o rascunho: ele só sai com "Restaurar" seguido de gravação, ou com "Descartar".
+- Renomear o slug troca o valor nos poemas (até 450 em uma única operação) e guarda o anterior em `previous_slugs`; o link antigo da coleção continua abrindo a coleção renomeada quando acessado pela SPA.
+- "Ocultar do site" (campo `hidden`) retira a coleção, inclusive a da curadoria. Excluir uma coleção da curadoria faz a versão padrão reaparecer (o botão avisa).
+- As páginas estáticas, o sitemap e o `llms.txt` refletem renomeação e ocultação no próximo build.
+- Erros (200), comentários (100) e assinantes (200) são paginados. Nos erros, busca e filtros valem para os registros carregados; ações em lote e exportações continuam valendo para todos.
+- O dashboard lê no máximo 2.500 documentos de `page_views`, somando o cálculo dos "mais lidos".
+
+## Pendências fora do escopo desta entrega
+
+- `src/components/search-overlay.js` usa `curatedCollections` diretamente: o filtro de coleções da busca ainda mostra o nome/slug antigo de uma curada renomeada ou oculta.
+- `src/pages/poem.js` ainda pode exibir o aviso de série de uma coleção oculta à qual o poema pertença.
 
 ## O que a atividade não inclui
 

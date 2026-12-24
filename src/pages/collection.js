@@ -39,6 +39,7 @@ export const collection = {
     let col = null;
     let error = null;
     let poemsList = [];
+    let isHidden = false;
 
     try {
       let colDoc = null;
@@ -54,11 +55,24 @@ export const collection = {
       }
       let colData = colDoc ? { id: colDoc.id, ...colDoc.data() } : null;
 
-      if (!colData) {
-        const curated = enrichCollectionsWithCurated([]).find(c => c.slug === slug);
-        if (curated) {
-          colData = curated;
+      if (colData?.hidden) {
+        isHidden = true;
+        colData = null;
+      } else if (!colData) {
+        // Coleção renomeada ou curada: decidir com todas as coleções do Firestore à vista
+        let docs = [];
+        if (!isOffline) {
+          try {
+            const all = await getDocs(firestoreCollection(db, 'collections'));
+            docs = all.docs.map(d => ({ id: d.id, ...d.data() }));
+          } catch (colErr) {
+            console.warn('[Collection] Não foi possível listar as coleções, usando a curadoria local:', colErr);
+          }
         }
+        const enriched = enrichCollectionsWithCurated(docs);
+        colData = enriched.find(c => c.slug === slug)
+          || enriched.find(c => c.previous_slugs?.includes(slug))
+          || null;
       }
 
       if (colData) {
@@ -105,8 +119,11 @@ export const collection = {
     if (error || !col) {
       if (isPrerendered) {
         container.removeAttribute('data-prerendered');
-        hydrateFavoriteBadges(container);
-        return;
+        // Coleção ocultada depois do último build: não manter a página antiga
+        if (!isHidden) {
+          hydrateFavoriteBadges(container);
+          return;
+        }
       }
       setNotFoundSEO();
       container.innerHTML = unwrapSafeHTML(`

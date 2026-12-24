@@ -1,13 +1,15 @@
-import { listDocs, updateDocById, deleteDocById } from './data.js';
+import { listDocs, countDocs, updateDocById, deleteDocById } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { attachPoemsToComments, formatCommentPoemHtml } from './comment-helpers.js';
 
-export async function renderComments(container) {
+const PAGE_SIZE = 100;
+
+export async function renderComments(container, { pageSize = PAGE_SIZE } = {}) {
     container.innerHTML = '<div class="loading">Carregando comentários...</div>';
     
     try {
       const [commentsRes, poemsRes] = await Promise.all([
-        listDocs('poem_comments', { orderBy: ['created_at', 'desc'] }),
+        listDocs('poem_comments', { orderBy: ['created_at', 'desc'], limit: pageSize, paged: true }),
         listDocs('poems')
       ]);
       
@@ -25,6 +27,15 @@ export async function renderComments(container) {
       }
       
       const comments = attachPoemsToComments(rawComments, poems);
+
+      // Há mais comentários que os carregados: avisar, inclusive sobre pendentes fora da lista
+      let cutNotice = '';
+      if (commentsRes.hasMore) {
+        const { data: pending } = await countDocs('poem_comments', { where: [['approved', '==', false]] });
+        const hiddenPending = (pending || 0) - rawComments.filter(c => !c.approved).length;
+        cutNotice = `Mostrando os ${rawComments.length} comentários mais recentes.` +
+          (hiddenPending > 0 ? ` Há ${hiddenPending} pendente(s) mais antigo(s) fora da lista.` : '');
+      }
       
       const rows = comments.map(c => `
         <tr style="border-bottom: 1px solid var(--border-subtle); transition: background-color var(--transition-fast);">
@@ -62,14 +73,22 @@ export async function renderComments(container) {
             ${rows}
           </tbody>
         </table>
+        ${cutNotice ? `
+          <p id="comments-cut-notice" role="status" style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-ui);">${cutNotice}</p>
+          <button type="button" id="load-more-comments-btn" class="btn-secondary" style="cursor: pointer;">Carregar mais</button>
+        ` : ''}
       `);
+
+      container.querySelector('#load-more-comments-btn')?.addEventListener('click', () => {
+        renderComments(container, { pageSize: pageSize + PAGE_SIZE });
+      });
 
       container.querySelectorAll('.approve-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
           const id = btn.dataset.id;
           const { error } = await updateDocById('poem_comments', id, { approved: true });
           if (error) alert('Erro ao aprovar: ' + error.message);
-          else renderComments(container);
+          else renderComments(container, { pageSize });
         });
       });
 
@@ -79,7 +98,7 @@ export async function renderComments(container) {
           const id = btn.dataset.id;
           const { error } = await deleteDocById('poem_comments', id);
           if (error) alert('Erro ao excluir: ' + error.message);
-          else renderComments(container);
+          else renderComments(container, { pageSize });
         });
       });
     } catch (err) {

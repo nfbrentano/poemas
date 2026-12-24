@@ -1,4 +1,4 @@
-import { listDocs, insertDocs, updateDocById } from './data.js';
+import { listDocs, countDocs, getDocById, insertDocs, updateDocById } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 
 /**
@@ -31,10 +31,12 @@ export function normalizeSubscriberEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
-export async function renderSubscribers(container) {
+const PAGE_SIZE = 200;
+
+export async function renderSubscribers(container, { pageSize = PAGE_SIZE } = {}) {
     container.innerHTML = '<div class="loading">Carregando assinantes...</div>';
     
-    const { data: subs, error } = await listDocs('subscribers', { orderBy: ['created_at', 'desc'] });
+    const { data: subs, error, hasMore } = await listDocs('subscribers', { orderBy: ['created_at', 'desc'], limit: pageSize, paged: true });
       
     if (error) {
       container.innerHTML = unwrapSafeHTML(`<div class="error">Erro ao carregar: ${escapeHtml(error.message)}</div>`);
@@ -47,12 +49,29 @@ export async function renderSubscribers(container) {
     }
 
     // KPIs Logic
-    const activeCount = subs.filter(s => s.active).length;
-    const totalCount = subs.length;
+    let activeCount = subs.filter(s => s.active).length;
+    let totalCount = subs.length;
     const last30Days = new Date();
     last30Days.setDate(last30Days.getDate() - 30);
-    const newLast30 = subs.filter(s => new Date(s.created_at) > last30Days).length;
-    const churnCount = subs.filter(s => !s.active && s.unsubscribed_at && new Date(s.unsubscribed_at) > last30Days).length;
+    let newLast30 = subs.filter(s => new Date(s.created_at) > last30Days).length;
+    let churnCount = subs.filter(s => !s.active && s.unsubscribed_at && new Date(s.unsubscribed_at) > last30Days).length;
+
+    // Com a lista cortada, os indicadores vêm de contagens no servidor
+    if (hasMore) {
+      const since = last30Days.toISOString();
+      const results = await Promise.all([
+        countDocs('subscribers'),
+        countDocs('subscribers', { where: [['active', '==', true]] }),
+        countDocs('subscribers', { where: [['created_at', '>=', since]] }),
+        countDocs('subscribers', { where: [['unsubscribed_at', '>=', since]] })
+      ]);
+      const failed = results.find(r => r.error);
+      if (failed) {
+        container.innerHTML = unwrapSafeHTML(`<div class="error">Erro ao contar assinantes: ${escapeHtml(failed.error.message)}</div>`);
+        return;
+      }
+      [totalCount, activeCount, newLast30, churnCount] = results.map(r => r.data);
+    }
     const churnRate = ((churnCount / (activeCount || 1)) * 100).toFixed(1);
     
     const rows = subs.map(s => `
@@ -115,10 +134,27 @@ export async function renderSubscribers(container) {
           ${rows}
         </tbody>
       </table>
+      ${hasMore ? `
+        <p id="subscribers-cut-notice" role="status" style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-ui);">Mostrando os ${subs.length} assinantes mais recentes de ${totalCount}. A exportação CSV inclui todos.</p>
+        <button type="button" id="load-more-subscribers-btn" class="btn-secondary" style="cursor: pointer;">Carregar mais</button>
+      ` : ''}
     `);
 
-    container.querySelector('#export-csv-btn')?.addEventListener('click', () => {
-      const csvText = buildSubscribersCsv(subs);
+    container.querySelector('#load-more-subscribers-btn')?.addEventListener('click', () => {
+      renderSubscribers(container, { pageSize: pageSize + PAGE_SIZE });
+    });
+
+    container.querySelector('#export-csv-btn')?.addEventListener('click', async () => {
+      let allSubs = subs;
+      if (hasMore) {
+        const res = await listDocs('subscribers', { orderBy: ['created_at', 'desc'] });
+        if (res.error) {
+          alert('Erro ao exportar: ' + res.error.message);
+          return;
+        }
+        allSubs = res.data || [];
+      }
+      const csvText = buildSubscribersCsv(allSubs);
       const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -144,6 +180,21 @@ export async function renderSubscribers(container) {
         alert("Este e-mail já está cadastrado.");
         return;
       }
+      // Fora da página carregada: conferir no servidor, pois gravar com o mesmo ID sobrescreveria
+      if (hasMore) {
+        const [byId, byEmail] = await Promise.all([
+          getDocById('subscribers', email),
+          listDocs('subscribers', { where: [['email', '==', email]] })
+        ]);
+        if (byId.error || byEmail.error) {
+          alert("Não foi possível verificar se o e-mail já está cadastrado.");
+          return;
+        }
+        if (byId.data || byEmail.data?.length) {
+          alert("Este e-mail já está cadastrado.");
+          return;
+        }
+      }
       
       const token = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
@@ -161,7 +212,7 @@ export async function renderSubscribers(container) {
       if (error) {
         alert("Erro ao cadastrar assinante: " + error.message);
       } else {
-        renderSubscribers(container);
+        renderSubscribers(container, { pageSize });
       }
     });
 
@@ -194,7 +245,7 @@ export async function renderSubscribers(container) {
           btn.disabled = false;
           btn.innerText = currentActive ? 'Inativar' : 'Ativar';
         } else {
-          renderSubscribers(container);
+          renderSubscribers(container, { pageSize });
         }
       });
     });

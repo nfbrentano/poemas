@@ -125,9 +125,9 @@ export function clearDraft(poemId) {
 export function hasDraftDifference(initialData = {}, draftData = {}) {
   if (!draftData || typeof draftData !== 'object') return false;
 
-  // Para novos poemas, se houver título ou conteúdo preenchido no rascunho
+  // Para novos poemas, se houver título, conteúdo ou áudio no rascunho
   if (!initialData || !initialData.id) {
-    return Boolean((draftData.title && draftData.title.trim()) || (draftData.content && draftData.content.trim()));
+    return Boolean((draftData.title && draftData.title.trim()) || (draftData.content && draftData.content.trim()) || draftData.audio_url);
   }
 
   // Para poemas existentes, compara campos cruciais
@@ -146,7 +146,20 @@ export function hasDraftDifference(initialData = {}, draftData = {}) {
   const draftTags = Array.isArray(draftData.tags) ? draftData.tags.join(',') : (draftData.tags || '');
   if (initialTags !== draftTags) return true;
 
-  return false;
+  // Os campos abaixo só contam quando o rascunho os traz (rascunhos antigos não traziam todos)
+  if (draftData.audio_url !== undefined && norm(initialData.audio_url) !== norm(draftData.audio_url)) return true;
+
+  const minute = val => (val ? Math.floor(new Date(val).getTime() / 60000) : null);
+  if (draftData.scheduled_at !== undefined && minute(initialData.scheduled_at) !== minute(draftData.scheduled_at)) return true;
+
+  if (Array.isArray(draftData.collection_ids) && Array.isArray(initialData.collection_ids)) {
+    const sorted = ids => [...ids].sort().join(',');
+    if (sorted(initialData.collection_ids) !== sorted(draftData.collection_ids)) return true;
+  }
+
+  return ['notify_newsletter_on_publish', 'notify_push_on_publish'].some(
+    flag => draftData[flag] !== undefined && Boolean(initialData[flag]) !== Boolean(draftData[flag])
+  );
 }
 
 /**
@@ -181,8 +194,8 @@ export async function checkSlugConflict(slug, currentPoemId = null, listDocsFn =
 
 /**
  * Sincroniza relações de coleções de um poema em `collection_poems` (RF04, CA05).
- * Adiciona às novas coleções mantendo ordem automática ao final e remove das desmarcadas,
- * sem duplicar relações pré-existentes.
+ * Adiciona às novas coleções (no fim da ordem manual, ou sem ordem se a coleção for automática)
+ * e remove das desmarcadas, sem duplicar relações pré-existentes.
  *
  * @param {string} poemId
  * @param {string[]} selectedCollectionIds
@@ -212,7 +225,8 @@ export async function syncPoemCollections(poemId, selectedCollectionIds = [], de
     // Remove relações desmarcadas
     for (const rel of relations) {
       if (!targetColIds.has(rel.collection_id)) {
-        await deleteDocByIdFn('collection_poems', rel.id);
+        const res = await deleteDocByIdFn('collection_poems', rel.id);
+        if (res?.error) throw res.error;
         removed++;
       }
     }
@@ -220,19 +234,19 @@ export async function syncPoemCollections(poemId, selectedCollectionIds = [], de
     // Adiciona novas relações para coleções recém-marcadas
     for (const colId of (selectedCollectionIds || [])) {
       if (!existingColIds.has(colId)) {
-        const { data: colRelations } = await listDocsFn('collection_poems', {
+        const { data: colRelations, error: colError } = await listDocsFn('collection_poems', {
           where: [['collection_id', '==', colId]]
         });
-        const currentOrders = (colRelations || [])
-          .map(r => (typeof r.order === 'number' ? r.order : 0));
-        const maxOrder = currentOrders.length > 0 ? Math.max(...currentOrders) : 0;
-        const nextOrder = maxOrder + 1;
+        if (colError) throw colError;
+        const orders = (colRelations || []).map(r => r.order).filter(order => typeof order === 'number');
 
-        await insertDocsFn('collection_poems', {
+        const res = await insertDocsFn('collection_poems', {
           collection_id: colId,
           poem_id: poemId,
-          order: nextOrder
+          // Sem nenhuma ordem numérica a coleção é automática e deve continuar assim
+          order: orders.length > 0 ? Math.max(...orders) + 1 : null
         });
+        if (res?.error) throw res.error;
         added++;
       }
     }

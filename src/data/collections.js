@@ -147,30 +147,34 @@ export const poemCurationMap = {
 /**
  * Mescla as coleções do Firestore com as coleções curadas,
  * garantindo que todas as 7 coleções existam com nomes e descrições poéticas.
+ * O Firestore pode renomear (`previous_slugs` ou mesmo ID) ou ocultar (`hidden`) uma curada.
  * @param {Array<object>} firestoreCols
  * @returns {Array<object>}
  */
 export function enrichCollectionsWithCurated(firestoreCols = []) {
   const map = new Map();
 
+  const docs = (firestoreCols || []).filter(fc => fc && fc.slug);
+  const usedSlugs = new Set(docs.map(fc => fc.slug));
+  const wasRenamed = curated => !usedSlugs.has(curated.slug) &&
+    docs.some(fc => fc.id === curated.id || (fc.previous_slugs || []).includes(curated.slug));
+
   // Adiciona as curadas como base
-  curatedCollections.forEach(c => map.set(c.slug, { ...c }));
+  curatedCollections.filter(c => !wasRenamed(c)).forEach(c => map.set(c.slug, { ...c }));
 
   // Sobrescreve com dados do Firestore se já existirem (preservando IDs do Firestore)
-  (firestoreCols || []).forEach(fc => {
-    if (fc && fc.slug) {
-      const existing = map.get(fc.slug) || {};
-      map.set(fc.slug, {
-        ...existing,
-        ...fc,
-        name: fc.name || existing.name,
-        description: fc.description || existing.description,
-        id: fc.id || existing.id
-      });
-    }
+  docs.forEach(fc => {
+    const existing = map.get(fc.slug) || {};
+    map.set(fc.slug, {
+      ...existing,
+      ...fc,
+      name: fc.name || existing.name,
+      description: fc.description || existing.description,
+      id: fc.id || existing.id
+    });
   });
 
-  return Array.from(map.values());
+  return Array.from(map.values()).filter(c => !c.hidden);
 }
 
 /**
@@ -182,7 +186,10 @@ export function enrichCollectionsWithCurated(firestoreCols = []) {
  */
 export function mergeRelationsWithCurated(firestoreRelations = [], poems = [], collections = []) {
   const poemBySlug = new Map((poems || []).filter(p => p && p.slug).map(p => [p.slug, p]));
-  const colSlugToId = new Map((collections || []).filter(c => c && c.slug).map(c => [c.slug, c.id]));
+  // Slugs antigos apontam para a coleção renomeada; o slug atual de qualquer coleção tem prioridade
+  const colSlugToId = new Map();
+  (collections || []).forEach(c => (c?.previous_slugs || []).forEach(old => colSlugToId.set(old, c.id)));
+  (collections || []).forEach(c => { if (c && c.slug) colSlugToId.set(c.slug, c.id); });
 
   const pairSet = new Set();
   const mappedPoemIds = new Set();

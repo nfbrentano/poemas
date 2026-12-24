@@ -40,9 +40,21 @@ export function planCollectionCurationSync({
     }
   }
 
+  // Coleções renomeadas no painel: o slug antigo passa a valer como o atual
+  const renamed = new Map();
+  for (const col of existingCollections) {
+    for (const oldSlug of col?.previous_slugs || []) {
+      if (!colSlugToId.has(oldSlug)) renamed.set(oldSlug, col.slug);
+    }
+  }
+  for (const cc of curatedCols) {
+    if (!colSlugToId.has(cc.slug) && colIdToSlug.has(cc.id)) renamed.set(cc.slug, colIdToSlug.get(cc.id));
+  }
+  const currentSlug = (slug) => renamed.get(slug) || slug;
+
   const collectionsToCreate = [];
   for (const cc of curatedCols) {
-    if (!colSlugToId.has(cc.slug)) {
+    if (!colSlugToId.has(currentSlug(cc.slug))) {
       collectionsToCreate.push({
         id: cc.id,
         name: cc.name,
@@ -75,7 +87,7 @@ export function planCollectionCurationSync({
       if (!poemIdToSlugs.has(p.id)) poemIdToSlugs.set(p.id, new Set());
       for (const s of p.collection_slugs) {
         if (typeof s === 'string' && s.trim()) {
-          poemIdToSlugs.get(p.id).add(s.trim());
+          poemIdToSlugs.get(p.id).add(currentSlug(s.trim()));
         }
       }
     }
@@ -93,7 +105,8 @@ export function planCollectionCurationSync({
     }
 
     const targetSlugs = Array.isArray(rawTarget) ? rawTarget : [rawTarget];
-    for (const targetColSlug of targetSlugs) {
+    for (const rawSlug of targetSlugs) {
+      const targetColSlug = currentSlug(rawSlug);
       const colId = colSlugToId.get(targetColSlug);
       if (!colId) continue;
 
@@ -118,7 +131,8 @@ export function planCollectionCurationSync({
   // Também garante que poemas que já tinham collection_slugs mas faltavam em collection_poems fiquem consistentes
   for (const p of poems) {
     if (!p || !p.id || !Array.isArray(p.collection_slugs)) continue;
-    for (const s of p.collection_slugs) {
+    for (const rawSlug of p.collection_slugs) {
+      const s = currentSlug(rawSlug);
       const colId = colSlugToId.get(s);
       if (!colId) continue;
       const pairKey = `${colId}::${p.id}`;

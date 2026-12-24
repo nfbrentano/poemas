@@ -4,6 +4,7 @@ vi.mock('./pages/admin/data.js', () => ({
   getAdminSession: vi.fn(),
   signOutAdmin: vi.fn(),
   listDocs: vi.fn().mockResolvedValue({ data: [] }),
+  countDocs: vi.fn().mockResolvedValue({ data: 0 }),
 }));
 
 vi.mock('./router.js', () => ({

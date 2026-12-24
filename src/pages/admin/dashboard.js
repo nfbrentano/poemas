@@ -1,6 +1,9 @@
-import { listDocs } from './data.js';
+import { listDocs, countDocs } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { formatSiteDateTime } from '../../utils/datetime.js';
+
+// Teto de documentos de page_views lidos ao abrir o painel (RNF01)
+const PAGE_VIEWS_LIMIT = 2500;
 
 let hasSyncedMostReadInSession = false;
 
@@ -13,13 +16,15 @@ export async function renderDashboard(container) {
       let openErrorsCount = 0;
       let lastSubscribers = [];
       let pageViews = [];
+      const since7Days = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const viewsWhere = [['created_at', '>=', since7Days]];
       
       const [poemsRes, commentsRes, subscribersRes, viewsRes, errorsRes] = await Promise.all([
         listDocs('poems'),
-        listDocs('poem_comments', { where: [['approved', '==', false]], limit: 200 }),
+        countDocs('poem_comments', { where: [['approved', '==', false]] }),
         listDocs('subscribers', { orderBy: ['created_at', 'desc'], limit: 5 }),
-        listDocs('page_views', { where: [['created_at', '>=', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()]], limit: 2500 }),
-        Promise.resolve(listDocs('error_logs', { where: [['status', '==', 'open']], limit: 200 })).catch(() => ({ data: [] }))
+        listDocs('page_views', { where: viewsWhere, orderBy: ['created_at', 'desc'], limit: PAGE_VIEWS_LIMIT }),
+        Promise.resolve(countDocs('error_logs', { where: [['status', '==', 'open']] })).catch(() => ({ data: 0 }))
       ]);
       
       if (poemsRes.error) throw poemsRes.error;
@@ -28,15 +33,29 @@ export async function renderDashboard(container) {
       if (viewsRes.error) throw viewsRes.error;
       
       poems = poemsRes.data || [];
-      pendingCommentsCount = commentsRes.data?.length || 0;
-      openErrorsCount = errorsRes?.data?.length || 0;
+      pendingCommentsCount = commentsRes.data || 0;
+      openErrorsCount = errorsRes?.data || 0;
       lastSubscribers = subscribersRes.data || [];
       pageViews = viewsRes.data || [];
+
+      // Só conta no servidor quando o teto foi atingido; abaixo dele a lista já é o total
+      let viewsTotal = pageViews.length;
+      let viewsCut = false;
+      if (pageViews.length >= PAGE_VIEWS_LIMIT) {
+        const { data: total } = await countDocs('page_views', { where: viewsWhere });
+        viewsCut = total === null || total === undefined || total > pageViews.length;
+        viewsTotal = total ?? pageViews.length;
+      }
 
       if (!hasSyncedMostReadInSession && poems.length > 0 && !(typeof process !== 'undefined' && process.env?.VITEST)) {
         hasSyncedMostReadInSession = true;
         import('./most-read-sync.js')
-          .then(({ syncMostReadSetting }) => syncMostReadSetting({ poems }))
+          .then(({ syncMostReadSetting }) => syncMostReadSetting({
+            poems,
+            recentViews: pageViews,
+            loadedSince: since7Days,
+            readBudget: PAGE_VIEWS_LIMIT - pageViews.length
+          }))
           .catch(() => {});
       }
       
@@ -192,7 +211,7 @@ export async function renderDashboard(container) {
               <div style="display: flex; justify-content: space-between; align-items: flex-start; width: 100%; margin-bottom: 8px;">
                 <div>
                   <div style="font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; font-weight: 500; margin-bottom: 4px;">Visitas (7 dias)</div>
-                  <div style="font-size: 1.8rem; font-family: var(--font-display); color: var(--text-primary); font-weight: 400; line-height: 1;">${totalViews7Days}</div>
+                  <div style="font-size: 1.8rem; font-family: var(--font-display); color: var(--text-primary); font-weight: 400; line-height: 1;">${viewsCut ? viewsTotal : totalViews7Days}</div>
                 </div>
               </div>
               <div style="opacity: 0.9; width: 100%; margin-top: auto; display: flex; align-items: flex-end;">
@@ -204,6 +223,8 @@ export async function renderDashboard(container) {
             
           </div>
           
+          ${viewsCut ? `<p id="dashboard-views-cut" role="status" style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">O gráfico usa os ${pageViews.length} acessos mais recentes${viewsTotal > pageViews.length ? ` de ${viewsTotal}` : ''} dos últimos 7 dias: os dias mais antigos podem aparecer incompletos.</p>` : ''}
+
           <!-- Detailed Columns -->
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-lg); margin-top: var(--space-xs); width: 100%;">
             

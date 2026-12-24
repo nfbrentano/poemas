@@ -1,5 +1,5 @@
 import { db } from '../utils/firebase.js';
-import { collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, getDocs, getCountFromServer } from 'firebase/firestore';
 import { escapeHtml, unwrapSafeHTML } from '../utils/html.js';
 
 /**
@@ -311,7 +311,19 @@ export default {
       return;
     }
 
-    const total      = views.length;
+    // Com o teto de 5.000 atingido, o total vem do servidor e o corte é informado
+    let total = views.length;
+    let viewsCut = false;
+    if (views.length >= 5000) {
+      viewsCut = true;
+      try {
+        const snapshot = await getCountFromServer(query(collection(db, 'page_views'), where('created_at', '>=', sinceISO)));
+        total = snapshot.data().count;
+        viewsCut = total > views.length;
+      } catch (err) {
+        console.warn('[Analytics] Não foi possível contar as visitas no servidor:', err);
+      }
+    }
 
     if (days === 30 && total > 0 && !(typeof process !== 'undefined' && process.env?.VITEST)) {
       import('./admin/most-read-sync.js')
@@ -352,6 +364,16 @@ export default {
       kpi('Retorno', `${returnRate}%`, 'Visitantes recorrentes') +
       kpi('Poemas/visita', poemsPerVisit, 'Média de leitura')
     );
+
+    container.querySelector('#views-cut-notice')?.remove();
+    if (viewsCut) {
+      const notice = document.createElement('p');
+      notice.id = 'views-cut-notice';
+      notice.setAttribute('role', 'status');
+      notice.style.cssText = 'font-size:0.8rem;color:var(--text-muted);font-family:var(--font-ui);';
+      notice.textContent = `Os gráficos e demais indicadores usam apenas os ${views.length} acessos mais recentes${total > views.length ? ` de ${total}` : ''} do período: os dias mais antigos podem aparecer incompletos ou zerados.`;
+      kpiRow.after(notice);
+    }
 
     // Daily chart data
     const dayMap = {};
