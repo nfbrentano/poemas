@@ -136,7 +136,7 @@ export default {
       title: 'Poemas Brasileiros — Natanael Fernando Gatti Brentano'
     };
   },
-  async render(container, params = {}) {
+  async render(container, params = {}, { signal } = {}) {
     const activeTags = params.tags ? params.tags.split(',') : [];
     const activeCols = params.cols ? params.cols.split(',') : [];
     const activeTagLegacy = params.tag ? [decodeURIComponent(params.tag)] : []; // Support legacy /tag/:tag
@@ -243,7 +243,8 @@ export default {
     } catch (err) {
       error = err;
     }
-      
+    if (signal?.aborted) return;
+
     if (error) {
       console.error(error);
       import('../utils/error-reporter.js')
@@ -469,6 +470,7 @@ export default {
     let mostReadHtml = '';
     if (!isFiltering) {
       const rawMostRead = await getClientMostReadItems(BASE_URL);
+      if (signal?.aborted) return;
       const mostReadPoems = filterPublishedMostRead(rawMostRead, poems, MOST_READ_LIMIT, { allowMissingStatus: true });
       mostReadHtml = renderMostReadMarkup(mostReadPoems, { baseUrl: BASE_URL, favoriteSlugs: favSlugs });
     }
@@ -538,7 +540,8 @@ export default {
 
     // Ocultar bloco "Continuar lendo" durante busca (como POD e Most Read)
     const continueReadingBlock = container.querySelector('#continue-reading-block');
-    await filterChips.init(container, tags, poems);
+    await filterChips.init(container, tags, poems, { signal });
+    if (signal?.aborted) return;
 
     // Setup Event Listeners for featured share
     const setupFeaturedShare = () => {
@@ -674,6 +677,7 @@ export default {
       searchParams.has('audio')
     ) {
       import('../components/search-overlay.js').then(({ searchOverlay }) => {
+        if (signal?.aborted) return;
         searchOverlay.open(params.q ?? null);
       });
     }

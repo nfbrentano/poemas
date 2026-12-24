@@ -15,6 +15,16 @@ import { recordReading } from '../utils/reading-history.js';
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+// Onde setas e arrastos pertencem ao próprio controle, não à troca de poema (RF06)
+const OWN_GESTURE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="slider"], [role="dialog"], ' +
+  '.bottom-sheet, .bottom-sheet-overlay, .card-preview-modal, .immersive-control-panel, .poem-narration-player';
+// Camadas abertas por cima do poema: enquanto houver uma, o poema não muda
+const OPEN_LAYER_SELECTOR = '.bottom-sheet.active, .card-preview-modal.active, .search-overlay.active';
+
+function isNavigationGestureBlocked(target) {
+  return Boolean(target?.closest?.(OWN_GESTURE_SELECTOR) || document.querySelector(OPEN_LAYER_SELECTOR));
+}
+
 function throttle(func, limit) {
   let inThrottle;
   return function() {
@@ -81,7 +91,10 @@ export default {
     isExportingQuote = false;
     quoteText = '';
   },
-  async render(container, params) {
+  async render(container, params, { signal } = {}) {
+    // Verdadeiro quando outra navegação começou: nada mais deve tocar o DOM (RF03)
+    const isStale = () => Boolean(signal?.aborted);
+    this.meta = { title: 'Poema' };
     document.body.classList.add('poem-page-active');
     const slug = params.slug;
     let requestedCollectionSlug = params?.colecao || '';
@@ -185,6 +198,7 @@ export default {
 
       if (poem && requestedCollectionSlug) {
         seriesContext = await resolveSeriesContext(poem);
+        if (isStale()) return;
         if (seriesContext) {
           prevSlug = seriesContext.prevSlug;
           nextSlug = seriesContext.nextSlug;
@@ -291,6 +305,7 @@ export default {
       } catch (storeErr) {
         console.warn('[Poem] Falha ao consultar poems-store:', storeErr);
       }
+      if (isStale()) return;
 
       // 2. Fallback para Firestore se não encontrado completo no store
       if (!poem) {
@@ -336,6 +351,7 @@ export default {
           error = err;
           console.error('[Poem] Error:', error);
         }
+        if (isStale()) return;
       }
 
       // Fallback para acervo local (_lightweight ou offline) se Firestore também não retornou
@@ -368,10 +384,12 @@ export default {
         } catch (localErr) {
           console.warn('[Poem] Falha no fallback local:', localErr);
         }
+        if (isStale()) return;
       }
 
       if (error || !poem) {
         console.warn('[Poem] Poem not found or error occurred');
+        this.meta = { title: 'Página não encontrada', robots: 'noindex' };
         setNotFoundSEO();
         container.innerHTML = unwrapSafeHTML(`
           <div class="not-found-page fade-in">
@@ -417,12 +435,14 @@ export default {
             console.warn(e);
           }
         }
+        if (isStale()) return;
 
         collectionsData = resolvedCols;
       }
 
       if (requestedCollectionSlug) {
         seriesContext = await resolveSeriesContext(poem);
+        if (isStale()) return;
         if (seriesContext) {
           prevSlug = seriesContext.prevSlug;
           nextSlug = seriesContext.nextSlug;
@@ -451,6 +471,9 @@ export default {
         ? `${path}?colecao=${encodeURIComponent(seriesContext.collectionSlug)}`
         : path;
     };
+
+    // O router usa este título na aba e no anúncio para leitores de tela (RF04)
+    this.meta = { title: poem.title || 'Poema' };
 
     // Rastrear visualização do poema
     trackPageView('/poema/' + poem.slug, poem.id);
@@ -975,6 +998,9 @@ export default {
     // Atalhos de teclado
     handleKeydown = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      // Cmd/Ctrl/Alt + tecla são atalhos do navegador (ex.: Cmd+← é "Voltar")
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isNavigationGestureBlocked(e.target)) return;
 
       switch(e.key) {
         case 'Escape':
@@ -1043,12 +1069,15 @@ export default {
     let touchStartX = 0;
     let touchStartY = 0;
     let touchStartTime = 0;
+    let isSwipeBlocked = false;
     handleTouchStart = e => {
+      isSwipeBlocked = isNavigationGestureBlocked(e.target);
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       touchStartTime = Date.now();
     };
     handleTouchEnd = e => {
+      if (isSwipeBlocked) return;
       const deltaX = touchStartX - e.changedTouches[0].clientX;
       const deltaY = touchStartY - e.changedTouches[0].clientY;
       const elapsedTime = Date.now() - touchStartTime;
@@ -1155,6 +1184,7 @@ export default {
         const { getFirebaseAuth } = await import('../utils/firebase.js');
         const auth = await getFirebaseAuth();
         const initUI = () => {
+          if (isStale()) return;
           if (!auth.currentUser) {
             localStorage.removeItem('has_admin_session');
             return;
@@ -1214,12 +1244,15 @@ export default {
       deferredIdleId = null;
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const isIsolatedVitest = typeof process !== 'undefined' && Boolean(process.env?.VITEST) && !globalThis.__ALLOW_DEFERRED_POEM_FEATURES_IN_TEST__;
-      if (isOffline || isIsolatedVitest) {
+      if (isOffline || isIsolatedVitest || isStale()) {
         return;
       }
       // 1. Reactions
       import('../utils/reactions.js').then(({ loadReactions, toggleReaction, EMOJIS }) => {
+        if (isStale()) return;
         const updateReactionUI = (counts, userReactions) => {
+          // O container é reaproveitado: não pintar contagens deste poema sobre outro
+          if (isStale()) return;
           EMOJIS.forEach(emoji => {
             const btn = container.querySelector(`.reaction-btn[data-emoji="${emoji}"]`);
             const countEl = container.querySelector(`.reaction-count[data-count="${emoji}"]`);
@@ -1279,6 +1312,7 @@ export default {
               limit(20)
             );
             const relatedSnap = await getDocs(relatedQ);
+            if (isStale()) return;
             let relatedDocs = [];
             relatedSnap.forEach(d => {
               if (d.id !== poem.id) {

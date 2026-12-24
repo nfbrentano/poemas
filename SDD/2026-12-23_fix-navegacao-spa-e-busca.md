@@ -1,7 +1,7 @@
 # [FIX] Navegação da SPA: resultado de busca, histórico, renderizações atrasadas e atalhos
 
-> **Status:** Rascunho · **Prioridade geral:** P0
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão · **Prioridade geral:** P0
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -53,14 +53,14 @@
 
 ## Critérios de Aceitação / Entregas
 
-- [ ] **CA01:** Dado que abri a busca na Home, quando clico num resultado, então o poema abre e "Voltar" retorna à Home.
-- [ ] **CA02:** Dado um poema com narração tocando, quando abro e fecho a busca, então o áudio e a rolagem permanecem; um ano em `/arquivo` rola até a seção.
-- [ ] **CA03:** Dado um carregamento lento, quando navego para outra página antes de terminar, então o conteúdo antigo nunca aparece.
-- [ ] **CA04:** Dado um poema "Mar", então a aba mostra "Mar — ...".
-- [ ] **CA05:** Dado `/sobre` → `/aleatorio`, quando aperto Voltar, então volto a `/sobre`.
-- [ ] **CA06:** Dado um arrasto no controle de narração ou Cmd+←, então o app não troca de poema.
-- [ ] **CA07:** Dado somente o teclado, então consigo buscar, percorrer os resultados com Tab e abrir com Enter.
-- [ ] **CA08:** Dada uma rede lenta, quando clico num link, então o esqueleto aparece em até 200ms.
+- [x] **CA01:** Dado que abri a busca na Home, quando clico num resultado, então o poema abre e "Voltar" retorna à Home.
+- [x] **CA02:** Dado um poema com narração tocando, quando abro e fecho a busca, então o áudio e a rolagem permanecem; um ano em `/arquivo` rola até a seção.
+- [x] **CA03:** Dado um carregamento lento, quando navego para outra página antes de terminar, então o conteúdo antigo nunca aparece.
+- [x] **CA04:** Dado um poema "Mar", então a aba mostra "Mar — ...".
+- [x] **CA05:** Dado `/sobre` → `/aleatorio`, quando aperto Voltar, então volto a `/sobre`.
+- [x] **CA06:** Dado um arrasto no controle de narração ou Cmd+←, então o app não troca de poema.
+- [x] **CA07:** Dado somente o teclado, então consigo buscar, percorrer os resultados com Tab e abrir com Enter.
+- [x] **CA08:** Dada uma rede lenta, quando clico num link, então o esqueleto aparece em até 200ms.
 
 ## O que a atividade não inclui
 

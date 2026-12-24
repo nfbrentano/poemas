@@ -15,7 +15,7 @@ export const collection = {
   meta: {
     title: 'Coleção'
   },
-  async render(container, params) {
+  async render(container, params, { signal } = {}) {
     const slug = typeof params === 'object' ? params.slug : params;
     const isPrerendered = container.getAttribute('data-prerendered') === `/colecao/${slug}`;
 
@@ -101,6 +101,7 @@ export const collection = {
     } catch(e) {
       error = e;
     }
+    if (signal?.aborted) return;
 
     if (error || !col) {
       if (isPrerendered) {

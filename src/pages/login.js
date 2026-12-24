@@ -4,11 +4,12 @@ import { navigateTo } from '../router.js';
 
 export default {
   meta: { title: 'Login Admin', robots: 'noindex, nofollow' },
-  async render(container) {
+  async render(container, _params, { signal } = {}) {
     const auth = await getFirebaseAuth();
+    if (signal?.aborted) return;
     if (auth.currentUser) {
       try { localStorage.setItem('has_admin_session', '1'); } catch (_) {}
-      navigateTo('/admin');
+      navigateTo('/admin', { replace: true });
       return;
     }
     
@@ -42,6 +43,7 @@ export default {
         await signInWithEmailAndPassword(auth, email, password);
         try { localStorage.setItem('has_admin_session', '1'); } catch (_) {}
         errorEl.textContent = '';
+        if (signal?.aborted) return;
         navigateTo('/admin');
       } catch (_error) {
         errorEl.textContent = 'E-mail ou senha incorretos.';

@@ -11,7 +11,7 @@ export const sentiment = {
   meta: {
     title: 'Sentimento'
   },
-  async render(container, params) {
+  async render(container, params, { signal } = {}) {
     const rawSlug = typeof params === 'object' ? params.slug : params;
     const slug = slugifyTag(rawSlug || '');
     const isPrerendered = Boolean(slug && container.getAttribute('data-prerendered') === `/sentimento/${slug}`);
@@ -80,6 +80,7 @@ export const sentiment = {
     } catch (e) {
       console.error('[Sentiment] Error fetching poems:', e);
     }
+    if (signal?.aborted) return;
 
     // CT05: Se não houver poemas publicados com esse sentimento, retorna 404 (exceto se já pré-renderizado no build)
     if (matchingPoems.length === 0) {

@@ -28,7 +28,7 @@ describe('Admin Auth & Hardening (CA01, CT01, RF01)', () => {
     const container = document.createElement('div');
     await adminPage.render(container);
 
-    expect(navigateTo).toHaveBeenCalledWith('/login');
+    expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
     expect(container.innerHTML).toBe('');
   });
 

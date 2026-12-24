@@ -13,7 +13,7 @@ export const archive = {
     title: 'Arquivo e Linha do Tempo Literária — Natanael Fernando Gatti Brentano'
   },
 
-  async render(container, _params = {}) {
+  async render(container, _params = {}, { signal } = {}) {
     const canonicalArchiveUrl = `${SITE_URL}/arquivo/`;
     const breadcrumbItems = [
       { name: 'Início', url: `${SITE_URL}/` },
@@ -59,6 +59,7 @@ export const archive = {
         console.error('[Archive] Erro ao carregar poemas:', err);
         allPoems = [];
       }
+      if (signal?.aborted) return;
 
       const publishedPoems = filterPublishedPoems(allPoems);
 
@@ -83,6 +84,7 @@ export const archive = {
       container.removeAttribute('data-prerendered');
       // Carrega poemas do store em background para suportar alternância dinâmica de ordenação e atualizar JSON-LD
       getPublishedPoems().then(res => {
+        if (signal?.aborted) return;
         allPoems = res;
         const publishedPoems = filterPublishedPoems(res);
         updateSEO({
@@ -111,6 +113,7 @@ export const archive = {
 
           if (!allPoems || allPoems.length === 0) {
             allPoems = await getPublishedPoems();
+            if (signal?.aborted) return;
           }
 
           container.innerHTML = unwrapSafeHTML(renderArchiveMarkup({

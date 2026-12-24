@@ -13,7 +13,7 @@ export const collections = {
   meta: {
     title: 'Coleções — Natanael Fernando Gatti Brentano'
   },
-  async render(container, params = {}) {
+  async render(container, params = {}, { signal } = {}) {
     try {
       const activeTags = params.tags ? params.tags.split(',') : [];
       const activeCols = params.cols ? params.cols.split(',') : [];
@@ -94,6 +94,7 @@ export const collections = {
               }),
           getPublishedPoems()
         ]);
+        if (signal?.aborted) return;
 
         allPoems = publishedPoems || [];
         const publishedIdSet = new Set(allPoems.map(p => p.id));
@@ -143,6 +144,7 @@ export const collections = {
         console.error('Error fetching collections data:', err);
         if (isPrerendered) return;
       }
+      if (signal?.aborted) return;
 
       // Renderiza grid de coleções
       if (grid && cols.length > 0) {
@@ -235,6 +237,7 @@ export const collections = {
       }
     } catch (err) {
       console.error('Collections render error:', err);
+      if (signal?.aborted) return;
       container.innerHTML = unwrapSafeHTML(`
         <div style="padding: 2rem; color: #ff5555; background: #222; border-radius: 8px; margin: 2rem;">
           <h3>Erro interno em collections.js</h3>

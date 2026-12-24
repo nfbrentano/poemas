@@ -15,7 +15,7 @@ export default {
     robots: 'noindex, nofollow'
   },
 
-  async render(container) {
+  async render(container, _params, { signal } = {}) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       container.innerHTML = unwrapSafeHTML(`
         <div class="unsubscribe-page fade-in" style="max-width: 600px; margin: 6rem auto; text-align: center; padding: 0 2rem;">
@@ -55,6 +55,8 @@ export default {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: token.trim() })
       });
+      // A requisição segue até o fim; só a tela deixa de ser atualizada se o leitor saiu
+      if (signal?.aborted) return;
 
       if (res.status === 404) {
         container.innerHTML = unwrapSafeHTML(`
@@ -79,6 +81,7 @@ export default {
         </div>
       `);
     } catch (e) {
+      if (signal?.aborted) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         container.innerHTML = unwrapSafeHTML(`
           <div class="unsubscribe-page fade-in" style="max-width: 600px; margin: 6rem auto; text-align: center; padding: 0 2rem;">
