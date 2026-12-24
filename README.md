@@ -50,7 +50,7 @@ Site autoral de poesia — um espaço pessoal e acolhedor para publicar, compart
 
 ### Pré-requisitos
 
-- [Node.js](https://nodejs.org/) (versão 20+ recomendada)
+- [Node.js](https://nodejs.org/) 24 (definida em [`.nvmrc`](.nvmrc); Cloud Functions em `functions/` usam Node 22)
 - [npm](https://www.npmjs.com/)
 - Projeto configurado no [Firebase Console](https://console.firebase.google.com/) com Firestore e Firebase Auth ativados
 
@@ -215,8 +215,6 @@ Todas as novas funcionalidades, correções, refatorações ou tarefas de docume
 3. **Preencher todos os requisitos**: Detalhes, requisitos funcionais e não-funcionais, critérios de aceitação no formato *"Dado que [contexto], quando [ação], então [resultado esperado]"* e casos de teste.
 4. **Implementar e testar**: Desenvolva as alterações e garanta a aprovação nos testes (`npm run test`).
 5. **Arquivar como concluída**: Mova a especificação para a pasta [`SDD/DONE/`](SDD/DONE/) ao finalizar.
-
-Para mais orientações de desenvolvimento e regras de projeto, veja [`GEMINI.md`](GEMINI.md) ou [`CLAUDE.md`](CLAUDE.md).
 
 ---
 
