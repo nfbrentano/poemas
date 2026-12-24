@@ -2,8 +2,8 @@ name: Daily Poem Email
 
 on:
   schedule:
-    # Runs at 12:00 UTC (9:00 AM BRT) every day
-    - cron: '0 12 * * *'
+    # Runs at 12:15 UTC (9:15 AM BRT) every day — fora da hora cheia para evitar atrasos de fila
+    - cron: '15 12 * * *'
   workflow_dispatch: # Allows manual trigger from the GitHub Actions UI
 
 permissions:
@@ -27,6 +27,9 @@ jobs:
         run: npm ci
 
       - name: Send Daily Poem
+        id: send_poem
+        # RF05/CA05: continuar mesmo em falha de SMTP para o rebuild diário ainda rodar.
+        continue-on-error: true
         run: node scripts/send-daily-poem.js
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -39,7 +42,8 @@ jobs:
           GMAIL_PASS: ${{ secrets.GMAIL_PASS }}
 
       - name: Trigger Deploy & Rebuild
-        if: success()
+        # RF05/CA05: sempre disparar — mesmo que o e-mail tenha falhado.
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

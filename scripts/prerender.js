@@ -479,10 +479,10 @@ async function prerender() {
       collectionPoems = mergeRelationsWithCurated(rawCollectionPoems, poems, allCollections);
 
       if (poems.length === 0) {
-        console.warn('[Prerender] Nenhum poema obtido do Firestore (modo offline/sandbox). Usando fallback local.');
-        poems = loadFallbackPoems();
-        allCollections = enrichCollectionsWithCurated(allCollections.length ? allCollections : []);
-        collectionPoems = mergeRelationsWithCurated([], poems, allCollections);
+        // RF01/CA01: com apiKey presente, 0 poemas é sinal de falha no Firestore — abortar o build.
+        // Fallback silencioso só é permitido quando apiKey não está definida (ambiente sem credenciais).
+        console.error('[Prerender] ERRO: Firestore retornou 0 poemas com apiKey definida. Build abortado para evitar publicação de conteúdo vazio.');
+        process.exit(1);
       } else {
         writeBuildDataCache({
           poems,
