@@ -162,6 +162,8 @@ exports.subscribeNewsletter = onRequest(
 exports.confirmSubscription = onRequest(
   {
     region: "southamerica-east1",
+    // Chamada pelo link de confirmação, sem login. Declarado para o deploy reaplicar o acesso.
+    invoker: "public",
     cors: true,
     maxInstances: 5,
   },
