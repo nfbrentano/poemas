@@ -9,6 +9,7 @@ const webPush = require("web-push");
 const { buildFunctionErrorPayload, logBackendFunctionError } = require("./error-logger");
 const { assertAdminAuth, buildPushPayload, sendPushForPoem, handleSendPushLogic } = require("./push-helpers");
 const { runScheduledPublish, dispatchDeployWorkflow } = require("./scheduled-publish");
+const { passesAppCheck } = require("./app-check");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -90,6 +91,11 @@ exports.subscribeNewsletter = onRequest(
   async (req, res) => {
     if (req.method !== "POST") {
       res.status(405).json({ success: false, message: "Método não permitido. Use POST." });
+      return;
+    }
+
+    if (!(await passesAppCheck(req))) {
+      res.status(401).json({ success: false, message: "Não foi possível validar o acesso. Recarregue a página." });
       return;
     }
 

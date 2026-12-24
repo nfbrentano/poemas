@@ -1,6 +1,6 @@
 # [FIX] Newsletter: envio seguro contra falhas, descadastro em um clique e assinantes sem duplicidade
 
-> **Status:** Em revisão (implementada; falta deploy e migração) · **Prioridade geral:** P0
+> **Status:** Em revisão (implementada e publicada; falta rodar a migração de assinantes) · **Prioridade geral:** P0
 > **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
 
 ## Detalhes da Atividade

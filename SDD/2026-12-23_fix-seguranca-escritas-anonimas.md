@@ -1,7 +1,7 @@
 # [FIX] Segurança: limitar escritas anônimas e confirmar inscrições
 
-> **Status:** Em revisão (RF01, RF02, RF03, RF04 e RF06 implementados; RF05 / App Check pendente de chave reCAPTCHA Enterprise e deploy manual) · **Prioridade geral:** P1
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão (RF01, RF02, RF03, RF04 e RF06 implementados; RF05 / App Check com código pronto e desligado; falta a chave reCAPTCHA Enterprise e a ativação) · **Prioridade geral:** P1
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -44,6 +44,14 @@
 ### Recursos necessários
 
 - Chave reCAPTCHA Enterprise (só para RF05).
+
+### Como ativar o App Check (RF05)
+
+1. Criar a chave reCAPTCHA Enterprise (tipo site) para `nfgbrentano.art.br` e registrar o app web em Firebase → App Check.
+2. Criar a variável `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY` no GitHub (Settings → Secrets and variables → Actions → Variables) e rodar o deploy do site.
+3. Acompanhar as métricas do App Check por alguns dias.
+4. Só então definir `APP_CHECK_ENFORCE=true` em `functions/.env` e publicar as functions (vale para `subscribeNewsletter`; confirmação e descadastro ficam de fora).
+5. **Não impor no Firestore ainda:** `generate-sitemap`, `generate-rss`, `generate-llms`, `prerender` e `send-daily-poem` usam o SDK web sem token e passariam a ser recusados. Antes, migrá-los para o Admin SDK.
 
 ## Critérios de Aceitação / Entregas
 

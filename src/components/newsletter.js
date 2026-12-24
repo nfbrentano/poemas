@@ -60,9 +60,12 @@ export const newsletter = {
       
       try {
         const endpoint = getSubscribeEndpoint();
+        const appCheckHeaders = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY
+          ? await (await import('../utils/firebase.js')).getAppCheckHeaders()
+          : {};
         const res = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...appCheckHeaders },
           body: JSON.stringify({ email })
         });
 
