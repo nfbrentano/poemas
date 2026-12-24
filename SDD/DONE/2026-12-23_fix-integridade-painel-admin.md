@@ -1,6 +1,6 @@
 # [FIX] Painel admin: não perder dados ao editar e mostrar números completos
 
-> **Status:** Em revisão · **Prioridade geral:** P1
+> **Status:** Concluída · **Prioridade geral:** P1
 > **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade

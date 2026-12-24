@@ -1,6 +1,6 @@
 # [FIX] Navegação da SPA: resultado de busca, histórico, renderizações atrasadas e atalhos
 
-> **Status:** Em revisão · **Prioridade geral:** P0
+> **Status:** Concluída · **Prioridade geral:** P0
 > **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade

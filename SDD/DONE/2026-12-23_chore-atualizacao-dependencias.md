@@ -1,6 +1,6 @@
 # [CHORE] Atualização de dependências e correção de vulnerabilidades
 
-> **Status:** Em revisão (Etapas 1 a 5 implementadas e publicadas) · **Prioridade geral:** P0 (etapa 1)
+> **Status:** Concluída (Etapas 1 a 5 implementadas e publicadas) · **Prioridade geral:** P0 (etapa 1)
 > **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
