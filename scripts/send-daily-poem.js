@@ -214,10 +214,15 @@ export async function sendDailyPoem({ dbInstance, transporterInstance, log = con
       }
     });
     
+    // Nodemailer 11 não corrige endereço malformado: ele volta em `rejected` e os demais recebem.
+    const rejected = info.rejected || [];
+    if (rejected.length) {
+      errorLog(`[daily-poem] ${rejected.length} destinatário(s) recusado(s); confira DAILY_POEM_RECIPIENTS.`);
+    }
     log('Email sent successfully. Response:', info.messageId);
     // RF04/CA04: registrar no Firestore para evitar reenvio no mesmo dia BRT.
     await markSentToday(db, randomPoem.title, info.messageId);
-    return { success: true, count: recipients.length, messageId: info.messageId };
+    return { success: true, count: recipients.length - rejected.length, messageId: info.messageId };
   } catch (err) {
     errorLog('Failed to send daily poem:', err);
     await reportError(err, {

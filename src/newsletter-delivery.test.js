@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import nodemailer from 'nodemailer';
 import {
   classifySmtpError,
   buildMailOptions,
@@ -92,6 +93,23 @@ describe('[FIX] Newsletter: envio e descadastro (SDD 2026-12-23)', () => {
       expect.objectContaining({ active: false, deactivated_reason: expect.stringContaining('5.1.1') })
     );
     expect(result).toMatchObject({ successCount: 1, failCount: 2, deactivatedCount: 1 });
+  });
+
+  it('CA03 (dependências): endereço recusado pelo Nodemailer 11 falha sem desativar o assinante', async () => {
+    const recipients = makeRecipients(2);
+    recipients[1].email = 'leitor1@exemplo.com Jane';
+    const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true });
+
+    const result = await sendCampaign({
+      recipients,
+      transporter,
+      logger: silentLogger,
+      buildMail: (r) => ({ from: 'autor@exemplo.com', to: r.email, subject: 't', text: 't' })
+    });
+
+    expect(result).toMatchObject({ successCount: 1, failCount: 1, deactivatedCount: 0, abortError: null });
+    expect(result.firstError.code).toBe('EENVELOPE');
+    recipients.forEach((r) => expect(r.ref.update).not.toHaveBeenCalled());
   });
 
   it('CT02 & CA02: senha inválida aborta antes de enviar e não altera ninguém', async () => {

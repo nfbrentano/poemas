@@ -1,7 +1,7 @@
 # [CHORE] Atualização de dependências e correção de vulnerabilidades
 
-> **Status:** Em andamento (Etapas 1, 2, 4 e 5 concluídas; Etapa 3 / Nodemailer 11 adiada conforme D01) · **Prioridade geral:** P0 (etapa 1)
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão (Etapas 1 a 5 implementadas; falta o envio real de teste do CA03) · **Prioridade geral:** P0 (etapa 1)
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -75,7 +75,7 @@
 
 | # | Dúvida | Responsável (PO/dev/design) | Bloqueante? | Resposta |
 |---|--------|-----------------------------|-------------|----------|
-| D01 | Nodemailer 11 saiu em 2026-12-22. Esperar uma ou duas semanas antes da etapa 3? | dev | Não | Recomendado esperar; 10.6.11 já corrige os casos conhecidos. |
+| D01 | Nodemailer 11 saiu em 2026-12-22. Esperar uma ou duas semanas antes da etapa 3? | dev | Não | Recomendado esperar; 10.6.11 já corrige os casos conhecidos. Em 2026-12-24 o revisor pediu a implementação: etapa 3 feita com 11.1.0. |
 | D02 | O override `minimatch ^11` ainda é necessário? | dev | Não | Não — removido na raiz e em `functions/` na etapa 2 (`eslint`, `@eslint/config-array` e `glob` já declaram `^11.0.5` nativamente; `npm audit` segue com 0 vulnerabilidades). |
 
 ## Sugestões de casos de teste
