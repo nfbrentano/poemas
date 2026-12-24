@@ -1,6 +1,6 @@
 # [CHORE] Atualização de dependências e correção de vulnerabilidades
 
-> **Status:** Em revisão (Etapas 1 a 5 implementadas; falta o envio real de teste do CA03) · **Prioridade geral:** P0 (etapa 1)
+> **Status:** Em revisão (Etapas 1 a 5 implementadas e publicadas) · **Prioridade geral:** P0 (etapa 1)
 > **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
@@ -59,9 +59,11 @@
 
 - [x] **CA01:** Dado o projeto após a etapa 1, quando rodo `npm audit` na raiz e em `functions/`, então há 0 vulnerabilidades.
 - [x] **CA02:** Dadas as versões novas, então `npm run lint`, `npm run build` e `npm test -- --run` passam, e o cartão de compartilhamento é gerado corretamente.
-- [ ] **CA03:** Dado o Nodemailer 11, quando envio um teste, então o e-mail chega; endereço inválido aparece como falha sem desativar ninguém indevidamente.
+- [x] **CA03:** Dado o Nodemailer 11, quando envio um teste, então o e-mail chega; endereço inválido aparece como falha sem desativar ninguém indevidamente.
 - [x] **CA04:** Dado o `satori` novo, então acentos e fontes nas imagens OG continuam corretos.
 - [x] **CA05:** Dado o repositório, então uma única versão de Node é referenciada e o README não tem links quebrados.
+
+> **Verificação do CA03 (2026-12-24):** o revisor confirmou em produção que a inscrição funcionou com o e-mail real. O endereço inválido foi testado em servidor SMTP local e em teste automatizado, não pelo Gmail.
 
 ## O que a atividade não inclui
 
