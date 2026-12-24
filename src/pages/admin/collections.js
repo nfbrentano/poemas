@@ -86,7 +86,9 @@ export async function renderCollections(container) {
       
       container.querySelectorAll('.delete-col-btn').forEach(btn => {
         let confirmState = false;
-        btn.addEventListener('click', async (_e) => {
+        btn.addEventListener('click', async (e) => {
+          // Um clique duplo não vale como confirmação
+          if (e.detail > 1 || btn.disabled) return;
           if (!confirmState) {
             btn.innerText = 'Confirmar?';
             btn.style.color = '#fff';

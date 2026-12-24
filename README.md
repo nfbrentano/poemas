@@ -145,7 +145,6 @@ poemas/
 | `npm run sitemap` | Gera `public/sitemap.xml` a partir dos poemas publicados no Firestore. |
 | `npm run rss` | Gera o feed RSS 2.0 em `public/feed.xml`. |
 | `npm run llms` | Gera `public/llms.txt` e `public/llms-full.txt` para assistentes de IA (GEO). |
-| `npm run publish:scheduled` | Promove poemas agendados vencidos para status publicado no Firestore. |
 | `npm run redirects` | Reconstrói o mapa de redirecionamentos do WordPress em `scripts/legacy-redirects.json`. |
 | `npm run export:wxr` | Exporta o acervo de poemas do Firestore no formato WordPress eXtended RSS (WXR). |
 | `npm run migrate:updated-at` | Script de migração para padronizar timestamps `updatedAt` no Firestore. |
@@ -200,9 +199,20 @@ O workflow [daily-poem.yml](.github/workflows/daily-poem.yml) é executado diari
 
 ## ⏰ Publicação Automática de Poemas Agendados
 
-O workflow [publish-scheduled.yml](.github/workflows/publish-scheduled.yml) é executado a cada hora cheia (via cron e `workflow_dispatch`). Ele busca no Firestore poemas com status `scheduled` cuja data agendada (`scheduled_at`) já passou. Ao encontrar:
-1. Promove os poemas para `published`, preservando a data agendada em `published_at` e atualizando `updated_at`.
-2. Dispara automaticamente o workflow [deploy.yml](.github/workflows/deploy.yml) para reconstruir o site estático, garantindo a página pré-renderizada do poema, atualização da home, sitemaps, RSS e `llms.txt`.
+A Cloud Function `publishScheduledPoems` ([functions/scheduled-publish.js](functions/scheduled-publish.js)) roda a cada hora cheia (`America/Sao_Paulo`, região `southamerica-east1`), usando o Admin SDK, sem senha de administrador. Em cada execução ela:
+1. Promove para `published` os poemas `scheduled` cujo `scheduled_at` já passou, preservando a data agendada em `published_at`.
+2. Dispara o workflow [deploy.yml](.github/workflows/deploy.yml) para reconstruir o site estático (página pré-renderizada, home, sitemaps, RSS e `llms.txt`). Até o rebuild terminar, o link do poema já abre pela SPA (`404.html`).
+3. Envia a newsletter e o Web Push marcados no poema. `newsletter_sent_at` e `push_sent_at` só são gravados quando o envio dá certo; uma falha é tentada de novo nas execuções seguintes, por até 24 horas.
+
+Poemas publicados com mais de 24 horas de atraso saem sem newsletter e sem push (`notify_skipped_reason` registra o motivo). Falhas aparecem em **Erros** no painel (`publishScheduledPoems`).
+
+### Configuração (uma vez)
+
+1. No GitHub, crie um token *fine-grained* restrito a este repositório, com a permissão **Actions: Read and write**.
+2. Grave o token no Secret Manager: `firebase functions:secrets:set GH_DISPATCH_TOKEN --project production`.
+3. Publique as functions: `firebase deploy --only functions --project production`.
+
+Os secrets `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SENDER_NAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` são os mesmos já usados pelas demais functions. Quando o token do GitHub expirar, repita os passos 1 a 3.
 
 ---
 

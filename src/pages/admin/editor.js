@@ -3,7 +3,8 @@ import { navigateTo } from '../../router.js';
 import { escapeHtml, sanitizeUrl, unwrapSafeHTML } from '../../utils/html.js';
 import { formatPoemForAnimation, normalizePoemContent } from '../../utils/text-format.js';
 import { debounce } from './debounce.js';
-import { describeNewsletterResult } from './newsletter-result.js';
+import { describeNewsletterResult, isNewsletterDelivered, isPushDelivered } from './newsletter-result.js';
+import { isoToLocalInput, localInputToIso, formatSiteDate, formatSiteDateTime } from '../../utils/datetime.js';
 import {
   calculatePoemMetrics,
   saveDraft,
@@ -215,9 +216,9 @@ export async function renderEditor(container, id) {
 
           <div id="scheduling-fields" style="margin-top: var(--space-md); ${poem.status === 'scheduled' ? '' : 'display: none;'}">
             <label style="display: block; margin-bottom: var(--space-3xs); color: var(--text-secondary); font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase;">Data de Publicação</label>
-            <input type="datetime-local" id="scheduled-at" value="${poem.scheduled_at ? new Date(poem.scheduled_at).toISOString().slice(0, 16) : ''}" style="width: 100%; padding: var(--space-sm); border: 1px solid var(--border-strong); background: var(--bg-primary); color: var(--text-primary); border-radius: 2px;">
-            <p class="field-help">Se definido e o status for "Agendado", o poema será publicado automaticamente.</p>
-            ${poem.status === 'scheduled' ? `<p class="field-help" style="color: var(--accent-subtle); font-style: italic;">Este poema será publicado automaticamente em ${new Date(poem.scheduled_at).toLocaleString('pt-BR')}.</p>` : ''}
+            <input type="datetime-local" id="scheduled-at" value="${isoToLocalInput(poem.scheduled_at)}" style="width: 100%; padding: var(--space-sm); border: 1px solid var(--border-strong); background: var(--bg-primary); color: var(--text-primary); border-radius: 2px;">
+            <p class="field-help">Horário de Brasília. Com o status "Agendado", uma rotina roda a cada hora cheia e publica os poemas vencidos, com as notificações marcadas abaixo. Com mais de 24h de atraso, o poema sai sem notificar.</p>
+            ${poem.status === 'scheduled' && poem.scheduled_at ? `<p class="field-help" style="color: var(--accent-subtle); font-style: italic;">Agendado para ${formatSiteDateTime(poem.scheduled_at)}: sai na primeira execução a partir desse horário.</p>` : ''}
           </div>
 
           <div id="publish-notifications-fields" style="margin-top: var(--space-sm); ${poem.status === 'published' ? 'display: none;' : 'display: flex;'} flex-direction: column; gap: var(--space-xs);">
@@ -247,7 +248,7 @@ export async function renderEditor(container, id) {
           <article class="preview-poem">
             <h1 id="preview-title">${escapeHtml(poem.title || 'Título da Obra')}</h1>
             <div class="poem-meta preview-meta">
-              <span id="preview-date">${poem.published_at ? new Date(poem.published_at).toLocaleDateString('pt-BR') : new Date().toLocaleDateString('pt-BR')}</span>
+              <span id="preview-date">${formatSiteDate(poem.published_at || new Date().toISOString())}</span>
               <span id="preview-tags-container">${poem.tags && poem.tags.length > 0 ? `<span>•</span> <span>Sentimentos: ${escapeHtml(poem.tags.join(', '))}</span>` : ''}</span>
             </div>
             <div id="preview-dedication" class="poem-dedication" style="${poem.dedication ? '' : 'display: none;'}">
@@ -322,6 +323,16 @@ export async function renderEditor(container, id) {
   };
   window.addEventListener('beforeunload', handleBeforeUnload);
 
+  // As caixas de notificação só somem em poema que já estava publicado: na passagem para
+  // "Publicado" elas continuam visíveis, para o envio nunca ficar marcado às escondidas.
+  const updateStatusFields = () => {
+    schedulingFields.style.display = statusSelect.value === 'scheduled' ? 'block' : 'none';
+    if (publishNotificationsFields) {
+      const alreadyPublished = poem.status === 'published' && statusSelect.value === 'published';
+      publishNotificationsFields.style.display = alreadyPublished ? 'none' : 'flex';
+    }
+  };
+
   // Helper para ler coleções selecionadas
   const getSelectedCollections = () => {
     const checkedBoxes = container.querySelectorAll('.poem-collection-checkbox:checked');
@@ -348,7 +359,7 @@ export async function renderEditor(container, id) {
       collection_slugs,
       audio_url: audioUrlInput ? (audioUrlInput.value.trim() || null) : null,
       status: statusSelect.value,
-      scheduled_at: scheduledAtInput && scheduledAtInput.value ? new Date(scheduledAtInput.value).toISOString() : null,
+      scheduled_at: scheduledAtInput ? localInputToIso(scheduledAtInput.value) : null,
       notify_newsletter_on_publish: notifyNewsletterInput ? notifyNewsletterInput.checked : false,
       notify_push_on_publish: notifyPushInput ? notifyPushInput.checked : false,
       dedication: dedicationInput ? (dedicationInput.value.trim() || null) : null,
@@ -503,10 +514,7 @@ export async function renderEditor(container, id) {
   tagsInput.addEventListener('input', debounce(updateTagsPreview, 250));
 
   statusSelect.addEventListener('change', () => {
-    schedulingFields.style.display = statusSelect.value === 'scheduled' ? 'block' : 'none';
-    if (publishNotificationsFields) {
-      publishNotificationsFields.style.display = statusSelect.value === 'published' ? 'none' : 'flex';
-    }
+    updateStatusFields();
     onFieldChange();
   });
 
@@ -569,13 +577,10 @@ export async function renderEditor(container, id) {
           }
           if (existingDraft.status !== undefined) {
             statusSelect.value = existingDraft.status;
-            schedulingFields.style.display = statusSelect.value === 'scheduled' ? 'block' : 'none';
-            if (publishNotificationsFields) {
-              publishNotificationsFields.style.display = statusSelect.value === 'published' ? 'none' : 'block';
-            }
+            updateStatusFields();
           }
           if (existingDraft.scheduled_at && scheduledAtInput) {
-            scheduledAtInput.value = existingDraft.scheduled_at.slice(0, 16);
+            scheduledAtInput.value = isoToLocalInput(existingDraft.scheduled_at);
           }
           if (notifyNewsletterInput && existingDraft.notify_newsletter_on_publish !== undefined) {
             notifyNewsletterInput.checked = Boolean(existingDraft.notify_newsletter_on_publish);
@@ -708,19 +713,75 @@ export async function renderEditor(container, id) {
     });
   }
 
+  // Trava compartilhada por "Gravar" e "Publicar Agora", ligada antes do primeiro await
+  let isBusy = false;
+
+  // O publicador agendado pode ter publicado o poema com o editor aberto: gravar o estado
+  // antigo desfaria a publicação e repetiria as notificações.
+  const wasPublishedElsewhere = async () => {
+    if (!id || poem.status === 'published') return false;
+    const { data } = await getDocById('poems', id);
+    if (data?.status !== 'published') return false;
+    alert('Este poema já foi publicado enquanto o editor estava aberto. Recarregue a página antes de gravar.');
+    return true;
+  };
+
+  // Desliga a flag e grava *_sent_at somente depois do envio dar certo
+  const markSent = async (poemId, flag, sentAtField) => {
+    const { error } = await updateDocById('poems', poemId, { [flag]: false, [sentAtField]: new Date().toISOString() });
+    if (error) console.error(`Envio feito, mas não registrado em ${sentAtField}:`, error);
+  };
+
+  const sendNotifications = async (poemId, { newsletter, push }, onProgress = () => {}) => {
+    const messages = [];
+    const pendingNote = ' A notificação ficou marcada como pendente: reenvie em Envios / Campanhas.';
+
+    if (newsletter) {
+      try {
+        onProgress('Enviando newsletter...');
+        const { data, error: fnError } = await callFunction('sendNewsletter', { poemId });
+        if (fnError) throw fnError;
+        const delivered = isNewsletterDelivered(data);
+        if (delivered) await markSent(poemId, 'notify_newsletter_on_publish', 'newsletter_sent_at');
+        messages.push(`Newsletter: ${describeNewsletterResult(data)}.${delivered ? '' : pendingNote}`);
+      } catch (err) {
+        console.error('Newsletter erro:', err);
+        messages.push(`Erro ao enviar a newsletter: ${err?.message || 'Erro na Cloud Function'}.${pendingNote}`);
+      }
+    }
+
+    if (push) {
+      try {
+        onProgress('Enviando Web Push...');
+        const { data, error: pushErr } = await callFunction('sendPushNotification', { poemId });
+        if (pushErr) throw pushErr;
+        const delivered = isPushDelivered(data);
+        if (delivered) await markSent(poemId, 'notify_push_on_publish', 'push_sent_at');
+        messages.push(`Web Push: ${data?.sent || 0} entregue(s), ${data?.failed || 0} falha(s), ${data?.removed || 0} expirada(s) removida(s).${delivered ? '' : pendingNote}`);
+      } catch (pushErr) {
+        console.error('Web Push erro:', pushErr);
+        messages.push(`Erro ao enviar Web Push: ${pushErr?.message || 'Erro na Cloud Function'}.${pendingNote}`);
+      }
+    }
+
+    return messages;
+  };
+
   // Submissão do Formulário (Salvar Alterações)
-  document.getElementById('editor-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  const saveChanges = async () => {
     const btn = document.getElementById('save-btn');
     btn.innerText = 'Salvando...';
     btn.disabled = true;
+    const abort = () => {
+      btn.innerText = 'Gravar Alterações';
+      btn.disabled = false;
+    };
 
     // Validação de conflito de slug (RF06, CA07)
     const isSlugOk = await validateSlug();
     if (!isSlugOk) {
       alert('O slug informado já está em uso por outro poema. Por favor, escolha um slug único.');
-      btn.innerText = 'Gravar Alterações';
-      btn.disabled = false;
+      abort();
       slugInput.focus();
       return;
     }
@@ -732,13 +793,36 @@ export async function renderEditor(container, id) {
 
     if (payload.status === 'scheduled' && !payload.scheduled_at) {
       alert('Por favor, defina uma data para o agendamento.');
-      btn.innerText = 'Gravar Alterações';
-      btn.disabled = false;
+      abort();
       return;
     }
 
+    if (await wasPublishedElsewhere()) {
+      abort();
+      return;
+    }
+
+    let toNotify = null;
     if (payload.status === 'published' && poem.status !== 'published') {
       payload.published_at = new Date().toISOString();
+      payload.notify_retry_since = null;
+      const newsletter = payload.notify_newsletter_on_publish;
+      const push = payload.notify_push_on_publish;
+      if (newsletter || push) {
+        const channels = [newsletter && 'a newsletter', push && 'o Web Push'].filter(Boolean).join(' e ');
+        if (confirm(`Enviar ${channels} agora?\n\nOK: publica e envia.\nCancelar: publica sem notificar.`)) {
+          toNotify = { newsletter, push };
+        } else {
+          payload.notify_newsletter_on_publish = false;
+          payload.notify_push_on_publish = false;
+        }
+      }
+    } else if (payload.status === 'published') {
+      // Já publicado: as flags pertencem a quem está enviando; não sobrescrever
+      delete payload.notify_newsletter_on_publish;
+      delete payload.notify_push_on_publish;
+    } else {
+      payload.notify_retry_since = null;
     }
 
     let poemId = id;
@@ -759,8 +843,7 @@ export async function renderEditor(container, id) {
     if (error) {
       console.error(error);
       alert('Erro ao salvar: ' + error.message);
-      btn.innerText = 'Gravar Alterações';
-      btn.disabled = false;
+      abort();
       return;
     }
 
@@ -774,7 +857,23 @@ export async function renderEditor(container, id) {
     hasUnsavedChanges = false;
     window.removeEventListener('beforeunload', handleBeforeUnload);
 
+    if (toNotify && poemId) {
+      const messages = await sendNotifications(poemId, toNotify, (label) => { btn.innerText = label; });
+      alert(`Obra publicada!\n${messages.join('\n')}`);
+    }
+
     navigateTo('/admin');
+  };
+
+  document.getElementById('editor-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    isBusy = true;
+    try {
+      await saveChanges();
+    } finally {
+      isBusy = false;
+    }
   });
 
   // Publicar Agora
@@ -782,12 +881,7 @@ export async function renderEditor(container, id) {
   if (publishBtn) {
     let confirmState = false;
 
-    publishBtn.addEventListener('click', async (e) => {
-      e.preventDefault();
-
-      const form = document.getElementById('editor-form');
-      if (!form.reportValidity()) return;
-
+    const handlePublishClick = async () => {
       const isSlugOk = await validateSlug();
       if (!isSlugOk) {
         alert('O slug informado já está em uso por outro poema. Por favor, escolha um slug único.');
@@ -823,22 +917,26 @@ export async function renderEditor(container, id) {
 
       publishBtn.innerText = 'Publicando...';
       publishBtn.disabled = true;
+      const abort = () => {
+        publishBtn.innerText = 'Publicar Agora';
+        publishBtn.disabled = false;
+      };
+
+      if (await wasPublishedElsewhere()) {
+        abort();
+        return;
+      }
 
       const { ids: selectedCollectionIds, slugs: selectedCollectionSlugs } = getSelectedCollections();
       const payload = getFormData();
       payload.collection_slugs = selectedCollectionSlugs;
       delete payload.collection_ids;
 
+      // As flags marcadas seguem ligadas até o envio dar certo (ver sendNotifications)
       payload.status = 'published';
       payload.published_at = new Date().toISOString();
       payload.updated_at = payload.published_at;
-      if (shouldSendNewsletter) {
-        payload.notify_newsletter_on_publish = false;
-      }
-      if (shouldSendPush) {
-        payload.notify_push_on_publish = false;
-        payload.push_sent_at = payload.published_at;
-      }
+      payload.notify_retry_since = null;
 
       let poemId = id;
       let error = null;
@@ -856,8 +954,7 @@ export async function renderEditor(container, id) {
       if (error) {
         console.error(error);
         alert('Erro ao publicar: ' + error.message);
-        publishBtn.innerText = 'Publicar Agora';
-        publishBtn.disabled = false;
+        abort();
         return;
       }
 
@@ -873,41 +970,11 @@ export async function renderEditor(container, id) {
 
       // Trigger Cloud Function Newsletter e Web Push somente se marcados explicitamente
       if (poemId) {
-        let newsletterMsg = '';
-        let pushMsg = '';
-
-        if (shouldSendNewsletter) {
-          try {
-            publishBtn.innerText = 'Enviando newsletter...';
-            const { data, error: fnError } = await callFunction('sendNewsletter', { poemId });
-            if (fnError) throw fnError;
-            newsletterMsg = `Newsletter: ${describeNewsletterResult(data)}.`;
-          } catch (err) {
-            console.error('Newsletter erro:', err);
-            let detailedMsg = '';
-            if (err.context && typeof err.context.json === 'function') {
-              try {
-                const errBody = await err.context.json();
-                detailedMsg = errBody.error || errBody.message || '';
-              } catch (_) {}
-            }
-            newsletterMsg = `Erro ao enviar a newsletter: ${detailedMsg || err.message || 'Erro na Cloud Function'}`;
-          }
-        }
-
-        if (shouldSendPush) {
-          try {
-            publishBtn.innerText = 'Enviando Web Push...';
-            const { data: pushData, error: pushErr } = await callFunction('sendPushNotification', { poemId });
-            if (pushErr) throw pushErr;
-            pushMsg = `Web Push: ${pushData?.sent || 0} entregue(s), ${pushData?.failed || 0} falha(s), ${pushData?.removed || 0} expirada(s) removida(s).`;
-          } catch (pushErr) {
-            console.error('Web Push erro:', pushErr);
-            pushMsg = `Erro ao enviar Web Push: ${pushErr?.message || 'Erro na Cloud Function'}`;
-          }
-        }
-
-        const messages = [newsletterMsg, pushMsg].filter(Boolean);
+        const messages = await sendNotifications(
+          poemId,
+          { newsletter: shouldSendNewsletter, push: shouldSendPush },
+          (label) => { publishBtn.innerText = label; }
+        );
         if (messages.length === 0) {
           alert('Obra publicada com sucesso! Nenhuma notificação foi enviada.');
         } else {
@@ -916,6 +983,22 @@ export async function renderEditor(container, id) {
       }
 
       navigateTo('/admin');
+    };
+
+    publishBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      // Cliques repetidos (e.detail > 1 é o 2º/3º de um clique duplo) não confirmam nem republicam
+      if (isBusy || e.detail > 1) return;
+
+      const form = document.getElementById('editor-form');
+      if (!form.reportValidity()) return;
+
+      isBusy = true;
+      try {
+        await handlePublishClick();
+      } finally {
+        isBusy = false;
+      }
     });
   }
 
@@ -942,6 +1025,8 @@ export async function renderEditor(container, id) {
       try {
         const { data, error: fnError } = await callFunction('sendPushNotification', { poemId: id });
         if (fnError) throw fnError;
+        // Evita que o publicador repita um envio que já foi feito à mão
+        if (isPushDelivered(data)) await markSent(id, 'notify_push_on_publish', 'push_sent_at');
         alert(`Web Push enviado: ${data?.sent || 0} entregue(s), ${data?.failed || 0} falha(s), ${data?.removed || 0} expirada(s) removida(s).`);
       } catch (err) {
         console.error('Erro ao enviar push:', err);

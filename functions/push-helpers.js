@@ -153,8 +153,8 @@ function buildPushPayload({
   return payload;
 }
 
-async function handleSendPushLogic({
-  auth,
+/** Envia o push de um poema publicado. Sem checagem de login: quem chama decide quem pode. */
+async function sendPushForPoem({
   data = {},
   dbInstance,
   webPush,
@@ -167,9 +167,6 @@ async function handleSendPushLogic({
   createError = defaultCreateError,
   createdAtValue = null,
 }) {
-  // RNF02 & CT01: Validar autenticação e permissão admin antes de ler qualquer coleção
-  assertAdminAuth(auth, createError);
-
   const poemId = typeof data?.poemId === "string" ? data.poemId.trim() : "";
   if (!poemId) {
     throw createError("invalid-argument", "O parâmetro poemId é obrigatório.");
@@ -332,7 +329,15 @@ async function handleSendPushLogic({
     failed,
     removed,
     total,
+    unexpectedErrors,
   };
+}
+
+async function handleSendPushLogic({ auth, ...options }) {
+  // RNF02 & CT01: Validar autenticação e permissão admin antes de ler qualquer coleção
+  assertAdminAuth(auth, options.createError || defaultCreateError);
+  const { unexpectedErrors: _unexpectedErrors, ...result } = await sendPushForPoem(options);
+  return result;
 }
 
 module.exports = {
@@ -345,5 +350,6 @@ module.exports = {
   assertAdminAuth,
   truncateText,
   buildPushPayload,
+  sendPushForPoem,
   handleSendPushLogic,
 };

@@ -9,7 +9,7 @@ import {
   MAX_ERRORS_PER_SESSION,
   FIELD_LIMITS
 } from './utils/error-reporter.js';
-import { publishDuePoems } from '../scripts/publish-scheduled-poems.js';
+import { createFakeDb } from './test-utils/fake-firestore.js';
 
 vi.mock('./pages/admin/data.js', () => ({
   listDocs: vi.fn(),
@@ -141,38 +141,31 @@ describe('Observabilidade de Erros Front-end e Back-end (SDD 2026-11-11)', () =>
     });
   });
 
-  describe('CT04 & CA04: Persistência de erro em scripts de back-end (backend:scripts)', () => {
-    it('registra erro em error_logs quando publishDuePoems falha ao atualizar poema agendado', async () => {
-      const mockPoems = [
-        { id: 'fail-poem', title: 'Poema Agendado', slug: 'poema-agendado', status: 'scheduled', scheduled_at: '2026-11-10T08:00:00.000Z' }
-      ];
-      const mockSnapshot = {
-        forEach: (cb) => mockPoems.forEach(p => cb({ id: p.id, data: () => p }))
-      };
+  describe('CT04 & CA04: Persistência de erro do publicador agendado (backend:functions)', () => {
+    it('registra erro em error_logs quando o publicador falha ao atualizar um poema agendado', async () => {
+      const { createRequire } = await import('node:module');
+      const require = createRequire(import.meta.url);
+      const { runScheduledPublish } = require('../functions/scheduled-publish.js');
 
-      const addDocFn = vi.fn().mockResolvedValue({ id: 'script-err-1' });
-      const collectionFn = vi.fn((_db, name) => name);
+      const db = createFakeDb({
+        poems: { 'fail-poem': { slug: 'poema-agendado', status: 'scheduled', scheduled_at: '2026-11-10T08:00:00.000Z' } }
+      });
+      db.runTransaction = async () => { throw new Error('Firestore quota exceeded'); };
 
-      await publishDuePoems({
-        db: { __scriptDb: true },
-        getDocsFn: vi.fn().mockResolvedValue(mockSnapshot),
-        updateDocFn: vi.fn().mockRejectedValue(new Error('Firestore quota exceeded')),
-        addDocFn,
-        queryFn: vi.fn(),
-        collectionFn,
-        whereFn: vi.fn(),
-        docFn: vi.fn((_db, col, id) => ({ col, id })),
-        now: new Date('2026-11-10T10:00:00.000Z'),
-        log: vi.fn(),
-        errorLog: vi.fn()
+      await runScheduledPublish({
+        db,
+        sendNewsletter: vi.fn(),
+        sendPush: vi.fn(),
+        dispatchDeploy: vi.fn(),
+        logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+        now: new Date('2026-11-10T10:00:00.000Z')
       });
 
-      expect(addDocFn).toHaveBeenCalledTimes(1);
-      const loggedPayload = addDocFn.mock.calls[0][1];
-      expect(loggedPayload.source).toBe('backend:scripts');
-      expect(loggedPayload.category).toBe('script');
-      expect(loggedPayload.route_or_task).toBe('scripts/publish-scheduled-poems.js');
-      expect(loggedPayload.message).toContain('Firestore quota exceeded');
+      const logs = db.list('error_logs');
+      expect(logs).toHaveLength(1);
+      expect(logs[0].source).toBe('backend:functions');
+      expect(logs[0].route_or_task).toBe('publishScheduledPoems');
+      expect(logs[0].message).toContain('Firestore quota exceeded');
     });
   });
 

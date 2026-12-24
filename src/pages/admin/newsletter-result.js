@@ -6,3 +6,13 @@ export function describeNewsletterResult(data) {
   if (data?.pendingCount) parts.push(`${data.pendingCount} sem confirmação de entrega (não reenviado)`);
   return parts.join(', ');
 }
+
+/** A flag de pendência só sai quando ninguém ficou para trás (o reenvio pula quem já recebeu). */
+export function isNewsletterDelivered(data) {
+  return !data?.failCount;
+}
+
+/** Push sem nenhuma entrega e com falhas continua pendente; assinaturas expiradas não contam. */
+export function isPushDelivered(data) {
+  return !(!data?.sent && (data?.failed || 0) - (data?.removed || 0) > 0);
+}

@@ -1,5 +1,6 @@
 import { listDocs } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
+import { formatSiteDateTime } from '../../utils/datetime.js';
 
 let hasSyncedMostReadInSession = false;
 
@@ -273,7 +274,7 @@ export async function renderDashboard(container) {
                             </span>
                           ` : ''}
                           <span style="font-size: 0.7rem; color: ${badgeColor}; border: 1px solid ${badgeBorder}; padding: 0.15rem 0.4rem; border-radius: 2px; text-transform: uppercase; font-family: var(--font-ui); white-space: nowrap;">
-                            ${new Date(p.scheduled_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                            ${formatSiteDateTime(p.scheduled_at)}
                           </span>
                         </div>
                       </div>

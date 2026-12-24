@@ -258,7 +258,76 @@ async function sendCampaign({
   return result;
 }
 
+async function fetchActiveSubscribers(dbInstance) {
+  const snapshot = await dbInstance.collection("subscribers").where("active", "==", true).get();
+  const subscribers = [];
+  snapshot.forEach((doc) => {
+    subscribers.push({ ...doc.data(), ref: doc.ref });
+  });
+  return subscribers;
+}
+
+/**
+ * Envia um poema a todos os assinantes ativos, com o registro por destinatário da campanha
+ * e o histórico em `email_campaign_logs`. Usado pelo publicador agendado.
+ */
+async function sendPoemNewsletter({
+  dbInstance,
+  poemId,
+  sender,
+  siteUrl,
+  unsubscribeApiUrl,
+  createTransporter,
+  logger = console,
+  createdAtValue = null,
+}) {
+  const poemDoc = await dbInstance.collection("poems").doc(poemId).get();
+  if (!poemDoc.exists) throw new Error("Poema não encontrado.");
+  const poem = poemDoc.data();
+
+  const recipients = await fetchActiveSubscribers(dbInstance);
+  if (recipients.length === 0) {
+    return { total: 0, successCount: 0, failCount: 0, skippedCount: 0, pendingCount: 0, abortError: null };
+  }
+
+  const transporter = createTransporter();
+  let result;
+  try {
+    result = await sendCampaign({
+      recipients,
+      transporter,
+      logger,
+      campaignRef: dbInstance.collection("newsletter_campaigns").doc(poemId),
+      buildMail: (recipient) => buildMailOptions({ poem, recipient, sender, siteUrl, unsubscribeApiUrl }),
+    });
+  } finally {
+    transporter.close?.();
+  }
+
+  const counts = `Sucesso: ${result.successCount}, Falhas: ${result.failCount}, Já recebido: ${result.skippedCount}, Sem confirmação: ${result.pendingCount}.`;
+  try {
+    await dbInstance.collection("email_campaign_logs").add({
+      poem_id: poemId,
+      channel: "newsletter",
+      status: !result.abortError && (result.successCount > 0 || result.failCount === 0) ? "success" : "failed",
+      type: "newsletter",
+      target_email: null,
+      success_count: result.successCount,
+      fail_count: result.failCount,
+      details: `Publicação agendada. ${counts}`,
+      created_at: createdAtValue || new Date().toISOString(),
+    });
+  } catch (error) {
+    // O envio já aconteceu: falhar aqui não pode provocar reenvio
+    logger.error("Falha ao gravar histórico de campanha:", error);
+  }
+
+  return result;
+}
+
 module.exports = {
+  fetchActiveSubscribers,
+  sendPoemNewsletter,
   classifySmtpError,
   recipientKey,
   buildUnsubscribeApiUrl,

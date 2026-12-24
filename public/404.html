@@ -150,6 +150,12 @@
         }
       }
 
+      // Poemas, coleções e sentimentos podem ter sido publicados depois do último build:
+      // a SPA resolve o conteúdo (ou mostra o 404 dela quando o slug não existe)
+      if (/^\/(poema|colecao|sentimento)\/[^\/]+$/.test(cleanPath)) {
+        isKnown = true;
+      }
+
       // If not a known route, stay on static 404 page (do NOT redirect to '/')
       if (!isKnown) {
         return;

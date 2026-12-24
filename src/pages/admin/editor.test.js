@@ -564,8 +564,14 @@ Verso doze da terceira estrofe`;
         'poem-draft-notify',
         expect.objectContaining({
           status: 'published',
-          notify_newsletter_on_publish: false
+          notify_newsletter_on_publish: true
         })
+      );
+      // Só depois do envio dar certo a flag é desligada (SDD 2026-12-23, RF04)
+      expect(updateDocByIdMock).toHaveBeenLastCalledWith(
+        'poems',
+        'poem-draft-notify',
+        expect.objectContaining({ notify_newsletter_on_publish: false, newsletter_sent_at: expect.any(String) })
       );
       expect(callFunctionMock).toHaveBeenCalledTimes(1);
       expect(callFunctionMock).toHaveBeenCalledWith('sendNewsletter', { poemId: 'poem-draft-notify' });

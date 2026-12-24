@@ -1,7 +1,7 @@
 # [FIX] Publicação: agendamento que funciona, sem deslocar o horário nem notificar em dobro
 
-> **Status:** Rascunho · **Prioridade geral:** P0
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Em revisão · **Prioridade geral:** P0
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -50,13 +50,47 @@
 
 ## Critérios de Aceitação / Entregas
 
-- [ ] **CA01:** Dado um poema agendado vencido, quando o publicador roda, então ele vira `published` uma única vez e um deploy é disparado.
-- [ ] **CA02:** Dado um agendamento às 09:00, quando o poema é reaberto e gravado 3 vezes, então continua 09:00.
-- [ ] **CA03:** Dado um triplo clique rápido em "Publicar Agora", então aparece só o pedido de confirmação e nada é enviado.
-- [ ] **CA04:** Dado que o envio da newsletter falha, então `newsletter_sent_at` fica vazio e a execução é reportada como falha.
-- [ ] **CA05:** Dado um agendado mudado para "Publicado" via "Gravar", então não sobram flags de notificação pendentes sem aviso.
-- [ ] **CA06:** Dado um poema publicado após o último build, quando seu link é aberto diretamente, então o poema é exibido; um slug inexistente continua mostrando 404.
-- [ ] **CA07:** Dado o editor e o README, então o texto descreve o mecanismo que realmente existe.
+- [x] **CA01:** Dado um poema agendado vencido, quando o publicador roda, então ele vira `published` uma única vez e um deploy é disparado.
+- [x] **CA02:** Dado um agendamento às 09:00, quando o poema é reaberto e gravado 3 vezes, então continua 09:00.
+- [x] **CA03:** Dado um triplo clique rápido em "Publicar Agora", então aparece só o pedido de confirmação e nada é enviado.
+- [x] **CA04:** Dado que o envio da newsletter falha, então `newsletter_sent_at` fica vazio e a execução é reportada como falha.
+- [x] **CA05:** Dado um agendado mudado para "Publicado" via "Gravar", então não sobram flags de notificação pendentes sem aviso.
+- [x] **CA06:** Dado um poema publicado após o último build, quando seu link é aberto diretamente, então o poema é exibido; um slug inexistente continua mostrando 404.
+- [x] **CA07:** Dado o editor e o README, então o texto descreve o mecanismo que realmente existe.
+
+### Como foi verificado (2026-12-24)
+
+Testes automatizados com Firestore, SMTP, Web Push e API do GitHub simulados. **Nada foi executado contra produção**: a função ainda não foi publicada.
+
+| CA | Evidência |
+|----|-----------|
+| CA01 | `src/scheduled-publish.test.js`: duas execuções seguidas e simultâneas geram 1 publicação, 1 deploy e 1 envio. O disparo real do `deploy.yml` depende do token (ver passos abaixo). |
+| CA02 | `src/admin-publishing.test.js`: ida e volta do horário, gravação 3 vezes no editor e restauração de rascunho. |
+| CA03 | Idem: triplo clique em "Publicar Agora" e clique duplo nas exclusões. |
+| CA04 | `src/scheduled-publish.test.js` (envio rejeitado, sem `newsletter_sent_at`, execução com erro) e o equivalente no painel. |
+| CA05 | `src/admin-publishing.test.js`: "Gravar" aceitando e recusando o envio. |
+| CA06 | O script do `404.html` foi executado com slugs novos; a página do poema mostra 404 para slug inexistente. Falta conferir no GitHub Pages após o deploy. |
+| CA07 | Teste sobre o texto do editor e do README, mais revisão. |
+
+## Comportamento implementado
+
+- A função `publishScheduledPoems` roda a cada hora cheia. Ordem: publica, pede o rebuild do site, envia newsletter e push. O rebuild leva alguns minutos, então um link aberto antes dele é atendido pela SPA (RF06).
+- Envio que falha é repetido nas execuções seguintes por até 24h (a newsletter pula quem já recebeu; o push só é repetido se ninguém recebeu). Depois disso as flags ficam ligadas, `notify_skipped_reason` = `retry_window_expired` e o erro aparece em **Erros**.
+- A execução com falha é marcada como falha no Cloud Scheduler e registrada em `error_logs`.
+- Publicação manual pelo painel não dispara rebuild: o link abre pela SPA (RF06) e o rebuild diário gera a página estática.
+- O workflow `publish-scheduled.yml` foi removido e `scripts/publish-scheduled-poems.js` virou um aviso, para não haver dois publicadores. A linha `publish:scheduled` do `package.json` pode ser apagada depois que a SDD de build/rotinas for integrada (o arquivo estava em uso por ela).
+
+## Passos manuais para colocar no ar
+
+Executar na raiz do repositório, depois de integrar o código à `main`:
+
+1. Criar o token no GitHub: **Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token**. Em **Repository access**, escolher somente `nfbrentano/poemas`; em **Permissions > Repository**, **Actions: Read and write** (nada além disso). Anotar a data de expiração.
+2. Gravar o token no Secret Manager (o comando pede o valor; não passar na linha de comando): `firebase functions:secrets:set GH_DISPATCH_TOKEN --project production`
+3. Publicar as functions (o secret precisa existir antes): `firebase deploy --only functions --project production`. Na primeira vez o CLI pode pedir para ativar a API do Cloud Scheduler.
+4. Conferir em **Google Cloud Console > Cloud Scheduler** o job de `publishScheduledPoems`, usar **Forçar execução** e ver o log da função.
+5. Publicar o site (`deploy.yml`, automático no push para a `main`) para o novo `404.html` e o painel entrarem no ar.
+
+Os secrets `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `SENDER_NAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` já são usados pelas demais functions e precisam existir.
 
 ## O que a atividade não inclui
 
@@ -70,8 +104,8 @@
 
 | # | Dúvida | Responsável (PO/dev/design) | Bloqueante? | Resposta |
 |---|--------|-----------------------------|-------------|----------|
-| D01 | Cloud Function agendada (recomendado) ou reativar o cron do GitHub Actions? O cron do GitHub tem atrasado horas neste repositório. | dev | Sim | |
-| D02 | Há poemas agendados vencidos hoje? Publicar todos de uma vez dispararia as notificações. | PO | Sim | |
+| D01 | Cloud Function agendada (recomendado) ou reativar o cron do GitHub Actions? O cron do GitHub tem atrasado horas neste repositório. | dev | Sim | Cloud Function agendada (`onSchedule`, Admin SDK), de hora em hora, `southamerica-east1`, fuso `America/Sao_Paulo`. |
+| D02 | Há poemas agendados vencidos hoje? Publicar todos de uma vez dispararia as notificações. | PO | Sim | Publicar sem avisar: vencidos há mais de 24h no momento da publicação saem sem newsletter e push (flags desligadas, motivo em `notify_skipped_reason`); os mais recentes notificam normalmente. |
 
 ## Sugestões de casos de teste
 

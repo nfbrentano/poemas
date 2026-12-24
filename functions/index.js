@@ -1,4 +1,5 @@
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const { initializeApp, getApps } = require("firebase-admin/app");
@@ -6,7 +7,8 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const nodemailer = require("nodemailer");
 const webPush = require("web-push");
 const { buildFunctionErrorPayload, logBackendFunctionError } = require("./error-logger");
-const { assertAdminAuth, buildPushPayload, handleSendPushLogic } = require("./push-helpers");
+const { assertAdminAuth, buildPushPayload, sendPushForPoem, handleSendPushLogic } = require("./push-helpers");
+const { runScheduledPublish, dispatchDeployWorkflow } = require("./scheduled-publish");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -20,6 +22,7 @@ const senderName = defineSecret("SENDER_NAME");
 const vapidPublicKey = defineSecret("VAPID_PUBLIC_KEY");
 const vapidPrivateKey = defineSecret("VAPID_PRIVATE_KEY");
 const vapidSubject = defineSecret("VAPID_SUBJECT");
+const githubDispatchToken = defineSecret("GH_DISPATCH_TOKEN");
 
 const siteUrl = "https://nfgbrentano.art.br";
 
@@ -43,6 +46,8 @@ const {
   buildUnsubscribeApiUrl,
   buildMailOptions,
   sendCampaign,
+  fetchActiveSubscribers,
+  sendPoemNewsletter,
 } = require("./newsletter-send");
 
 exports.escapeHtml = escapeHtml;
@@ -60,6 +65,20 @@ exports.buildPushPayload = buildPushPayload;
 exports.handleSendPushLogic = handleSendPushLogic;
 exports.logBackendFunctionError = (dbInstance, error, options = {}) =>
   logBackendFunctionError(dbInstance || db, error, { logger, ...options });
+
+function createCampaignTransporter(user, pass) {
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    pool: true,
+    maxConnections: 5,
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 10000,
+    auth: { user, pass },
+  });
+}
 
 exports.subscribeNewsletter = onRequest(
   {
@@ -274,13 +293,7 @@ exports.sendNewsletter = onCall(
           ref: found?.ref || null,
         });
       } else {
-        const snapshot = await db
-          .collection("subscribers")
-          .where("active", "==", true)
-          .get();
-        snapshot.forEach((doc) => {
-          subscribers.push({ ...doc.data(), ref: doc.ref });
-        });
+        subscribers.push(...(await fetchActiveSubscribers(db)));
       }
 
       if (subscribers.length === 0) {
@@ -291,20 +304,7 @@ exports.sendNewsletter = onCall(
         };
       }
 
-      const transporter = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        pool: true,
-        maxConnections: 5,
-        connectionTimeout: 5000,
-        greetingTimeout: 5000,
-        socketTimeout: 10000,
-        auth: {
-          user: GMAIL_USER,
-          pass: GMAIL_APP_PASSWORD,
-        },
-      });
+      const transporter = createCampaignTransporter(GMAIL_USER, GMAIL_APP_PASSWORD);
 
       const unsubscribeApiUrl = buildUnsubscribeApiUrl(process.env.GCLOUD_PROJECT);
       let result;
@@ -445,6 +445,67 @@ exports.sendPushNotification = onCall(
         context: { poemId: request.data?.poemId || null },
       });
       throw new HttpsError("internal", "Falha ao enviar notificações push.");
+    }
+  }
+);
+
+// Publica os poemas agendados vencidos, pede o rebuild do site e envia as notificações marcadas.
+exports.publishScheduledPoems = onSchedule(
+  {
+    schedule: "0 * * * *",
+    timeZone: "America/Sao_Paulo",
+    region: "southamerica-east1",
+    timeoutSeconds: 540,
+    maxInstances: 1,
+    concurrency: 1,
+    secrets: [
+      gmailUser,
+      gmailAppPassword,
+      senderName,
+      vapidPublicKey,
+      vapidPrivateKey,
+      vapidSubject,
+      githubDispatchToken,
+    ],
+  },
+  async () => {
+    const result = await runScheduledPublish({
+      db,
+      logger,
+      dispatchDeploy: () => dispatchDeployWorkflow({ token: githubDispatchToken.value() }),
+      sendNewsletter: (poemId) =>
+        sendPoemNewsletter({
+          dbInstance: db,
+          poemId,
+          sender: {
+            name: senderName.value() || "Natanael Fernando Gatti Brentano",
+            address: gmailUser.value(),
+          },
+          siteUrl,
+          unsubscribeApiUrl: buildUnsubscribeApiUrl(process.env.GCLOUD_PROJECT),
+          createTransporter: () => createCampaignTransporter(gmailUser.value(), gmailAppPassword.value()),
+          logger,
+          createdAtValue: FieldValue.serverTimestamp(),
+        }),
+      sendPush: (poemId) =>
+        sendPushForPoem({
+          data: { poemId },
+          dbInstance: db,
+          webPush,
+          vapidPublicKey: vapidPublicKey.value(),
+          vapidPrivateKey: vapidPrivateKey.value(),
+          vapidSubject: vapidSubject.value() || "mailto:nfgbrentano@gmail.com",
+          siteUrl,
+          logger,
+          logErrorFn: logBackendFunctionError,
+          createdAtValue: FieldValue.serverTimestamp(),
+        }),
+    });
+
+    logger.info("publishScheduledPoems:", result);
+    // Lançar marca a execução como falha no Cloud Scheduler; o que faltou é retomado na próxima
+    if (result.errors.length > 0) {
+      throw new Error(`Publicação agendada com ${result.errors.length} falha(s). Veja error_logs.`);
     }
   }
 );

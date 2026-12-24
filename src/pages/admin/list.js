@@ -3,6 +3,7 @@ import { navigateTo } from '../../router.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { debounce } from './debounce.js';
 import { exportPoemsXml } from './export-xml.js';
+import { formatSiteDate, formatSiteDateTime } from '../../utils/datetime.js';
 
 export async function renderList(container) {
     container.innerHTML = '<div class="loading">Carregando obras...</div>';
@@ -105,11 +106,11 @@ export async function renderList(container) {
           if (p.status === 'scheduled') {
             const scheduledTime = p.scheduled_at ? new Date(p.scheduled_at).getTime() : NaN;
             isDelayed = !isNaN(scheduledTime) && scheduledTime < (Date.now() - 60 * 60 * 1000);
-            dateInfo = `${isDelayed ? '<span style="color: var(--error); font-weight: 600;">Atrasado</span> • ' : ''}Agendado • ${new Date(p.scheduled_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+            dateInfo = `${isDelayed ? '<span style="color: var(--error); font-weight: 600;">Atrasado</span> • ' : ''}Agendado • ${formatSiteDateTime(p.scheduled_at)}`;
           } else if (p.status === 'published') {
-            dateInfo = `Publicado • ${new Date(p.published_at).toLocaleDateString('pt-BR')}`;
+            dateInfo = `Publicado • ${formatSiteDate(p.published_at)}`;
           } else {
-            dateInfo = `Criado • ${new Date(p.created_at).toLocaleDateString('pt-BR')}`;
+            dateInfo = `Criado • ${formatSiteDate(p.created_at)}`;
           }
           
           const badgeColor = p.status === 'published' ? 'var(--success)' : (p.status === 'scheduled' ? (isDelayed ? 'var(--error)' : 'var(--accent-subtle)') : 'var(--border-strong)');
@@ -140,6 +141,8 @@ export async function renderList(container) {
           let confirmState = false;
           btn.addEventListener('click', async (e) => {
             e.preventDefault();
+            // Um clique duplo não vale como confirmação
+            if (e.detail > 1 || btn.disabled) return;
             const id = btn.dataset.id;
             
             if (!confirmState) {

@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { createFakeDb } from './test-utils/fake-firestore.js';
 
 const require = createRequire(import.meta.url);
 const {
@@ -13,9 +14,8 @@ const {
 } = require('../functions/push-helpers.js');
 
 const {
-  preparePromotionPayload,
-  publishDuePoems,
-} = await import('../scripts/publish-scheduled-poems.js');
+  runScheduledPublish,
+} = require('../functions/scheduled-publish.js');
 
 // Mocks de módulos do painel Admin
 const listDocsMock = vi.fn();
@@ -579,98 +579,31 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
   });
 
   describe('CT06 / CA06: Publicação agendada dispara Web Push quando marcado', () => {
-    it('preparePromotionPayload limpa notify_push_on_publish e preenche push_sent_at', () => {
-      const now = new Date('2026-11-16T12:00:00.000Z');
-      const withPush = preparePromotionPayload({ notify_push_on_publish: true }, now);
-      expect(withPush.status).toBe('published');
-      expect(withPush.notify_push_on_publish).toBe(false);
-      expect(withPush.push_sent_at).toBe('2026-11-16T12:00:00.000Z');
-
-      const withoutPush = preparePromotionPayload({ notify_push_on_publish: false }, now);
-      expect(withoutPush.notify_push_on_publish).toBeUndefined();
-      expect(withoutPush.push_sent_at).toBeUndefined();
-    });
-
-    it('publishDuePoems chama sendPushFn apenas para poemas agendados com notify_push_on_publish = true', async () => {
-      const duePoems = [
-        {
-          id: 'sched-push-yes',
-          title: 'Poema com Push',
-          slug: 'poema-com-push',
-          status: 'scheduled',
-          scheduled_at: '2026-11-16T11:00:00.000Z',
-          notify_newsletter_on_publish: false,
-          notify_push_on_publish: true,
+    it('o publicador chama o push apenas para poemas com notify_push_on_publish = true', async () => {
+      const base = { status: 'scheduled', scheduled_at: '2026-11-16T11:00:00.000Z', notify_newsletter_on_publish: false };
+      const db = createFakeDb({
+        poems: {
+          'sched-push-yes': { ...base, slug: 'com-push', notify_push_on_publish: true },
+          'sched-push-no': { ...base, slug: 'sem-push', notify_push_on_publish: false },
         },
-        {
-          id: 'sched-push-no',
-          title: 'Poema sem Push',
-          slug: 'poema-sem-push',
-          status: 'scheduled',
-          scheduled_at: '2026-11-16T11:05:00.000Z',
-          notify_newsletter_on_publish: false,
-          notify_push_on_publish: false,
-        },
-      ];
+      });
+      const sendPush = vi.fn(async () => ({ sent: 3, failed: 0, removed: 0, unexpectedErrors: 0 }));
+      const sendNewsletter = vi.fn();
 
-      const sendPushFn = vi.fn(async () => ({ sent: 3, failed: 0, removed: 0 }));
-      const reportErrorFn = vi.fn(async () => {});
-      const docs = duePoems.map((p) => ({ id: p.id, data: () => p }));
-
-      const summary = await publishDuePoems({
-        db: {},
-        getDocsFn: vi.fn(async () => ({
-          forEach: (cb) => docs.forEach(cb),
-        })),
-        updateDocFn: vi.fn(async () => {}),
-        addDocFn: vi.fn(async () => {}),
-        queryFn: vi.fn(() => ({})),
-        collectionFn: vi.fn(() => ({})),
-        whereFn: vi.fn(() => ({})),
-        docFn: vi.fn((_db, _col, id) => ({ id })),
-        sendNewsletterFn: vi.fn(async () => {}),
-        sendPushFn,
-        reportErrorFn,
+      const summary = await runScheduledPublish({
+        db,
+        sendPush,
+        sendNewsletter,
+        dispatchDeploy: vi.fn(async () => {}),
+        logErrorFn: vi.fn(async () => {}),
+        logger: { info: vi.fn(), error: vi.fn() },
         now: new Date('2026-11-16T12:00:00.000Z'),
-        log: vi.fn(),
-        errorLog: vi.fn(),
       });
 
-      expect(summary.publishedCount).toBe(2);
-      expect(summary.publishedPoems.map((p) => p.id)).toEqual(['sched-push-yes', 'sched-push-no']);
-      expect(sendPushFn).toHaveBeenCalledTimes(1);
-      expect(sendPushFn).toHaveBeenCalledWith({ poemId: 'sched-push-yes' });
-      expect(reportErrorFn).not.toHaveBeenCalled();
-
-      // Garante resiliência e reportErrorFn caso sendPushFn falhe
-      const failingPushFn = vi.fn(async () => {
-        throw new Error('Push gateway failure');
-      });
-      await publishDuePoems({
-        db: {},
-        getDocsFn: vi.fn(async () => ({
-          forEach: (cb) => [docs[0]].forEach(cb),
-        })),
-        updateDocFn: vi.fn(async () => {}),
-        addDocFn: vi.fn(async () => {}),
-        queryFn: vi.fn(() => ({})),
-        collectionFn: vi.fn(() => ({})),
-        whereFn: vi.fn(() => ({})),
-        docFn: vi.fn((_db, _col, id) => ({ id })),
-        sendNewsletterFn: vi.fn(async () => {}),
-        sendPushFn: failingPushFn,
-        reportErrorFn,
-        now: new Date('2026-11-16T12:00:00.000Z'),
-        log: vi.fn(),
-        errorLog: vi.fn(),
-      });
-
-      expect(reportErrorFn).toHaveBeenCalledWith(
-        expect.any(Error),
-        expect.objectContaining({
-          context: expect.objectContaining({ phase: 'sendPush', poemId: 'sched-push-yes' }),
-        })
-      );
+      expect(summary.published.sort()).toEqual(['sched-push-no', 'sched-push-yes']);
+      expect(sendPush.mock.calls).toEqual([['sched-push-yes']]);
+      expect(sendNewsletter).not.toHaveBeenCalled();
+      expect(db.read('poems', 'sched-push-yes').push_sent_at).toBe('2026-11-16T12:00:00.000Z');
     });
   });
 
@@ -786,6 +719,7 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
 
       const publishBtn = container.querySelector('#publish-btn');
       publishBtn.click(); // 1º clique: confirmação
+      await new Promise((r) => setTimeout(r, 20));
       publishBtn.click(); // 2º clique: publicação efetiva
 
       await new Promise((r) => setTimeout(r, 30));
@@ -795,8 +729,14 @@ describe('Web Push na Publicação (SDD 2026-11-13)', () => {
         'draft-p',
         expect.objectContaining({
           status: 'published',
-          notify_push_on_publish: false,
+          notify_push_on_publish: true,
         })
+      );
+      // A flag só sai depois do envio dar certo (SDD 2026-12-23, RF04)
+      expect(updateDocByIdMock).toHaveBeenCalledWith(
+        'poems',
+        'draft-p',
+        expect.objectContaining({ notify_push_on_publish: false, push_sent_at: expect.any(String) })
       );
       expect(callFunctionMock).not.toHaveBeenCalledWith('sendNewsletter', expect.anything());
       expect(callFunctionMock).toHaveBeenCalledWith('sendPushNotification', { poemId: 'draft-p' });
