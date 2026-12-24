@@ -59,10 +59,13 @@ describe('firestore.rules: poem_reactions (RF03, CA03, CT03)', () => {
   it('mantém leitura pública', () => {
     expect(b).toMatch(/allow read: if true/);
   });
-  it('create valida campos e lista de emojis igual à do cliente', () => {
+  it('create valida campos, lista de emojis e ID determinístico SHA-256 (RF06)', () => {
+    expect(b).toContain('match /poem_reactions/{reactionId}');
     expect(b).toContain("hasOnly(['poem_id', 'emoji', 'session_id'])");
     EMOJIS.forEach(e => expect(b).toContain(`'${e}'`));
     expect(b).toContain('session_id.size() <= 64');
+    expect(b).toContain('reactionId == hashing.sha256(');
+    expect(b).toContain('.toHexString().lower()');
   });
   it('RF03, CA03 & CT03: remoção e atualização restritas exclusivamente a administrador (sem delete público)', () => {
     expect(b).toMatch(/allow update, delete: if isAdmin\(\);/);
@@ -96,17 +99,14 @@ describe('firestore.rules: poem_comments', () => {
   });
 });
 
-describe('firestore.rules: subscribers (CA08 & CT07)', () => {
+describe('firestore.rules: subscribers (RF02 / CA02)', () => {
   const b = block('subscribers');
-  it('CT07 & CA08: leitura, atualização e exclusão restritas a administrador', () => {
+  it('CT02 & CA02: leitura, criação, atualização e exclusão restritas exclusivamente a administrador', () => {
+    expect(b).toMatch(/allow create: if isAdmin\(\);/);
     expect(b).toMatch(/allow read, update, delete: if isAdmin\(\);/);
     expect(b).not.toMatch(/allow read[^;]*if true/);
     expect(b).not.toMatch(/allow update[^;]*if true/);
-  });
-  it('CT07 & CA08: create exige isAdmin() ou formato estrito com apenas email e created_at', () => {
-    expect(b).toContain('allow create: if isAdmin()');
-    expect(b).toContain("hasOnly(['email', 'created_at'])");
-    expect(b).toContain("hasAll(['email', 'created_at'])");
+    expect(b).not.toContain("hasOnly(['email', 'created_at'])");
   });
 });
 

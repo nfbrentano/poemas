@@ -27,6 +27,10 @@ export function buildSubscribersCsv(subs = []) {
   return [header, ...rows].join('\n');
 }
 
+export function normalizeSubscriberEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
 export async function renderSubscribers(container) {
     container.innerHTML = '<div class="loading">Carregando assinantes...</div>';
     
@@ -58,15 +62,15 @@ export async function renderSubscribers(container) {
           ${new Date(s.created_at).toLocaleDateString('pt-BR')}
         </td>
         <td style="padding: var(--space-md) 0;">
-          <span style="padding: 0.2rem 0.6rem; border-radius: 2px; font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid ${s.active ? 'var(--success)' : 'var(--error)'}; color: ${s.active ? 'var(--success)' : 'var(--error)'}; text-transform: uppercase; letter-spacing: 1px;">
-            ${s.active ? 'Ativo' : 'Inativo'}
+          <span style="padding: 0.2rem 0.6rem; border-radius: 2px; font-family: var(--font-ui); font-size: 0.75rem; border: 1px solid ${s.active ? 'var(--success)' : s.pending_confirmation ? 'var(--accent-subtle)' : 'var(--error)'}; color: ${s.active ? 'var(--success)' : s.pending_confirmation ? 'var(--accent-subtle)' : 'var(--error)'}; text-transform: uppercase; letter-spacing: 1px;">
+            ${s.active ? 'Ativo' : s.pending_confirmation ? 'Pendente' : 'Inativo'}
           </span>
         </td>
         <td style="padding: var(--space-md) 0; font-family: var(--font-ui); font-size: 0.85rem; color: var(--text-muted);">
           ${s.unsubscribed_at ? new Date(s.unsubscribed_at).toLocaleDateString('pt-BR') : '-'}
         </td>
         <td style="padding: var(--space-md) 0; text-align: right;">
-          <button class="toggle-subscriber-btn" data-id="${s.id}" data-active="${s.active}" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; background: transparent; border: 1px solid var(--border-strong); color: var(--text-primary); border-radius: 2px; cursor: pointer; transition: background var(--transition-fast);">
+          <button class="toggle-subscriber-btn" data-id="${escapeHtml(s.id)}" data-active="${s.active ? 'true' : 'false'}" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; background: transparent; border: 1px solid var(--border-strong); color: var(--text-primary); border-radius: 2px; cursor: pointer; transition: background var(--transition-fast);">
             ${s.active ? 'Inativar' : 'Ativar'}
           </button>
         </td>
@@ -127,12 +131,15 @@ export async function renderSubscribers(container) {
     });
 
     container.querySelector('#add-subscriber-btn')?.addEventListener('click', async () => {
-      const email = prompt("Digite o e-mail do assinante para cadastrar:");
-      if (!email || !email.includes('@')) {
-        if (email !== null) alert("E-mail inválido.");
+      const typed = prompt("Digite o e-mail do assinante para cadastrar:");
+      if (typed === null) return;
+      // O e-mail normalizado é o ID do documento, como na inscrição pelo site
+      const email = normalizeSubscriberEmail(typed);
+      if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)) {
+        alert("E-mail inválido.");
         return;
       }
-      const existing = subs.find(s => s.email === email);
+      const existing = subs.find(s => s.id === email || normalizeSubscriberEmail(s.email) === email);
       if (existing) {
         alert("Este e-mail já está cadastrado.");
         return;
@@ -143,6 +150,7 @@ export async function renderSubscribers(container) {
         : (Math.random().toString(36).substring(2) + Date.now().toString(36));
       
       const payload = {
+        id: email,
         email: email,
         active: true,
         unsubscribe_token: token,
@@ -173,7 +181,11 @@ export async function renderSubscribers(container) {
         if (!newActive) {
           payload.unsubscribed_at = new Date().toISOString();
         } else {
+          payload.pending_confirmation = false;
+          payload.confirmation_token = null;
           payload.unsubscribed_at = null; // Clear unsubscription date if reactivated
+          payload.deactivated_reason = null;
+          payload.deactivated_at = null;
         }
         
         const { error } = await updateDocById('subscribers', id, payload);

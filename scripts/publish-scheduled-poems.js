@@ -264,7 +264,7 @@ async function main() {
     try {
       const { getFunctions, httpsCallable } = await import('firebase/functions');
       const functions = getFunctions(app, 'southamerica-east1');
-      const newsletterCallable = httpsCallable(functions, 'sendNewsletter');
+      const newsletterCallable = httpsCallable(functions, 'sendNewsletter', { timeout: 540000 });
       sendNewsletterFn = async ({ poemId }) => {
         return newsletterCallable({ poemId });
       };

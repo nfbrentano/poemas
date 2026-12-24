@@ -42,8 +42,8 @@ export async function renderComments(container) {
             </span>
           </td>
           <td style="padding: var(--space-md) 0; text-align: right; vertical-align: middle;">
-            ${!c.approved ? `<button class="approve-btn" data-id="${c.id}" style="color: var(--success); margin-right: 1rem;">Aprovar</button>` : ''}
-            <button class="delete-comment-btn" data-id="${c.id}" style="color: var(--error);">Excluir</button>
+            ${!c.approved ? `<button class="approve-btn" data-id="${escapeHtml(c.id)}" style="color: var(--success); margin-right: 1rem;">Aprovar</button>` : ''}
+            <button class="delete-comment-btn" data-id="${escapeHtml(c.id)}" style="color: var(--error);">Excluir</button>
           </td>
         </tr>
       `).join('');

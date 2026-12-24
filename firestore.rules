@@ -48,8 +48,8 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Reações aos poemas: leitura pública (contagem) e criação validada. Remoção restrita a admin.
-    match /poem_reactions/{document=**} {
+    // Reações aos poemas: leitura pública (contagem), criação validada com ID determinístico SHA-256. Remoção restrita a admin.
+    match /poem_reactions/{reactionId} {
       allow read: if true;
       allow create: if request.resource.data.keys().hasOnly(['poem_id', 'emoji', 'session_id'])
                     && request.resource.data.keys().hasAll(['poem_id', 'emoji', 'session_id'])
@@ -59,7 +59,12 @@ service cloud.firestore {
                     && request.resource.data.emoji in ['🕯️', '💧', '🌿', '🌙', '✨', '❤️']
                     && request.resource.data.session_id is string
                     && request.resource.data.session_id.size() > 0
-                    && request.resource.data.session_id.size() <= 64;
+                    && request.resource.data.session_id.size() <= 64
+                    && reactionId == hashing.sha256(
+                         request.resource.data.poem_id + ':' +
+                         request.resource.data.session_id + ':' +
+                         request.resource.data.emoji
+                       ).toHexString().lower();
       allow update, delete: if isAdmin();
     }
 
@@ -111,18 +116,7 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
     match /subscribers/{document=**} {
-      allow create: if isAdmin() || (
-                    request.resource.data.keys().hasOnly(['email', 'created_at'])
-                    && request.resource.data.keys().hasAll(['email', 'created_at'])
-                    && request.resource.data.email is string
-                    && request.resource.data.email.size() > 3
-                    && request.resource.data.email.size() <= 254
-                    && request.resource.data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
-                    && request.resource.data.created_at is string
-                    && request.resource.data.created_at.size() > 0
-                    && request.resource.data.created_at.size() <= 40
-                    && request.resource.data.created_at.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*')
-      );
+      allow create: if isAdmin();
       allow read, update, delete: if isAdmin();
     }
 

@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   escapeHtml as fnEscapeHtml,
   formatPoemContentHtml as fnFormatPoemContentHtml,
+  checkRateLimit,
+  buildConfirmationEmailOptions,
+  NEUTRAL_SUBSCRIBE_MESSAGE,
   handleSubscribeLogic,
+  handleConfirmSubscriptionLogic,
   handleUnsubscribeLogic
 } from '../functions/newsletter-helpers.js';
 import {
@@ -12,15 +16,17 @@ import {
 import { normalizeSubscriberDoc, runBackfillSubscribers } from '../scripts/dev/backfill-subscribers.js';
 import { newsletter, getSubscribeEndpoint } from './components/newsletter.js';
 import unsubscribePage, { getUnsubscribeEndpoint } from './pages/unsubscribe.js';
+import confirmSubscriptionPage, { getConfirmSubscriptionEndpoint } from './pages/confirm-subscription.js';
 
 describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe('CT01 & CA01 & CA06: Inscrição de novo assinante e duplicidade idempotente', () => {
-    it('cria novo assinante com active: true, unsubscribe_token e created_at', async () => {
+  describe('CT01 & CA01 & CA03 & RNF02: Double opt-in e resposta neutra anti-enumeração', () => {
+    it('cria novo assinante pendente (active: false), envia link de confirmação e responde de forma neutra', async () => {
       const storedDocs = new Map();
+      const sendConfirmationEmail = vi.fn().mockResolvedValue();
       const mockDb = {
         collection: (name) => {
           expect(name).toBe('subscribers');
@@ -44,31 +50,47 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
 
       const result = await handleSubscribeLogic({
         dbInstance: mockDb,
-        email: 'leitor.novo@dominio.com.br'
+        email: 'leitor.novo@dominio.com.br',
+        sendConfirmationEmail
       });
 
       expect(result.statusCode).toBe(200);
-      expect(result.body.status).toBe('subscribed');
+      expect(result.body.status).toBe('pending_confirmation');
+      expect(result.body.message).toBe(NEUTRAL_SUBSCRIBE_MESSAGE);
       expect(result.body.success).toBe(true);
 
       const saved = storedDocs.get('leitor.novo@dominio.com.br');
       expect(saved).toBeDefined();
       expect(saved.email).toBe('leitor.novo@dominio.com.br');
-      expect(saved.active).toBe(true);
+      expect(saved.active).toBe(false);
+      expect(saved.pending_confirmation).toBe(true);
+      expect(saved.confirmation_token).toBeDefined();
       expect(saved.unsubscribe_token).toBeDefined();
       expect(saved.unsubscribe_token.length).toBeGreaterThan(10);
       expect(saved.created_at).toBeDefined();
+      expect(sendConfirmationEmail).toHaveBeenCalledTimes(1);
+      expect(sendConfirmationEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'leitor.novo@dominio.com.br',
+          token: saved.confirmation_token
+        })
+      );
 
-      // CA06: Segunda chamada com o mesmo e-mail (duplicidade com resposta neutra anti-enumeração)
+      // RNF02: Assinante já ativo recebe exatamente a mesma resposta neutra e não recebe novo e-mail
+      storedDocs.set('ativo.existente@dominio.com.br', {
+        email: 'ativo.existente@dominio.com.br',
+        active: true,
+        unsubscribe_token: 'tok-ativo'
+      });
+      sendConfirmationEmail.mockClear();
       const repeatResult = await handleSubscribeLogic({
         dbInstance: mockDb,
-        email: ' LEITOR.NOVO@DOMINIO.COM.BR '
+        email: ' ATIVO.EXISTENTE@DOMINIO.COM.BR ',
+        sendConfirmationEmail
       });
 
-      expect(repeatResult.statusCode).toBe(200);
-      expect(repeatResult.body.status).toBe('subscribed');
-      expect(repeatResult.body.success).toBe(true);
-      expect(storedDocs.size).toBe(1);
+      expect(repeatResult).toEqual(result);
+      expect(sendConfirmationEmail).not.toHaveBeenCalled();
     });
 
     it('rejeita e-mails inválidos com status 400', async () => {
@@ -79,8 +101,8 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
     });
   });
 
-  describe('CT02 & CA02: Reativação de assinante inativo', () => {
-    it('reativa assinante inativo (active: false), preservando token e limpando unsubscribed_at', async () => {
+  describe('CT02 & CA02 & CT03: Reativação exige confirmação (double opt-in)', () => {
+    it('reativa assinante inativo como pendente, preservando unsubscribe_token e enviando confirmação', async () => {
       const storedDocs = new Map();
       storedDocs.set('inativo@dominio.com', {
         email: 'inativo@dominio.com',
@@ -89,6 +111,7 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
         created_at: '2026-01-01T00:00:00.000Z',
         unsubscribed_at: '2026-06-01T00:00:00.000Z'
       });
+      const sendConfirmationEmail = vi.fn().mockResolvedValue();
 
       const mockDb = {
         collection: () => ({
@@ -107,18 +130,130 @@ describe('Fluxo Completo de Newsletter e Unsubscribe (SDD 2026-11-13)', () => {
 
       const result = await handleSubscribeLogic({
         dbInstance: mockDb,
-        email: 'inativo@dominio.com'
+        email: 'inativo@dominio.com',
+        sendConfirmationEmail
       });
 
       expect(result.statusCode).toBe(200);
-      expect(result.body.status).toBe('subscribed');
+      expect(result.body.status).toBe('pending_confirmation');
       expect(result.body.success).toBe(true);
 
       const updated = storedDocs.get('inativo@dominio.com');
-      expect(updated.active).toBe(true);
-      expect(updated.unsubscribed_at).toBeNull();
+      expect(updated.active).toBe(false);
+      expect(updated.pending_confirmation).toBe(true);
+      expect(updated.confirmation_token).toBeDefined();
       expect(updated.unsubscribe_token).toBe('token-existente-123');
-      expect(updated.reactivated_at).toBeDefined();
+      expect(sendConfirmationEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('handleConfirmSubscriptionLogic ativa o assinante, limpa confirmation_token e invalida reuso', async () => {
+      const storedDocs = new Map();
+      storedDocs.set('pendente@dominio.com', {
+        email: 'pendente@dominio.com',
+        active: false,
+        pending_confirmation: true,
+        confirmation_token: 'confirm-tok-123',
+        unsubscribe_token: 'unsub-tok-123',
+      });
+      const mockDb = {
+        collection: () => ({
+          where: (field, _op, val) => ({
+            limit: () => ({
+              get: async () => {
+                const matches = [];
+                for (const [id, data] of storedDocs.entries()) {
+                  if (data[field] === val) {
+                    matches.push({
+                      id,
+                      data: () => data,
+                      ref: {
+                        update: async (updateData) => {
+                          storedDocs.set(id, { ...data, ...updateData });
+                        }
+                      }
+                    });
+                  }
+                }
+                return { empty: matches.length === 0, docs: matches };
+              }
+            })
+          })
+        })
+      };
+
+      const missing = await handleConfirmSubscriptionLogic({ dbInstance: mockDb, token: '' });
+      expect(missing.statusCode).toBe(400);
+
+      const ok = await handleConfirmSubscriptionLogic({ dbInstance: mockDb, token: 'confirm-tok-123' });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.body.already_confirmed).toBe(false);
+
+      const activated = storedDocs.get('pendente@dominio.com');
+      expect(activated.active).toBe(true);
+      expect(activated.pending_confirmation).toBe(false);
+      expect(activated.confirmation_token).toBeNull();
+      expect(activated.confirmed_at).toBeDefined();
+      expect(activated.unsubscribe_token).toBe('unsub-tok-123');
+
+      const reused = await handleConfirmSubscriptionLogic({ dbInstance: mockDb, token: 'confirm-tok-123' });
+      expect(reused.statusCode).toBe(404);
+    });
+
+    it('buildConfirmationEmailOptions gera link seguro em /confirmar-inscricao', () => {
+      const mail = buildConfirmationEmailOptions({
+        recipientEmail: 'leitor@dominio.com',
+        confirmationToken: 'tok/abc+123',
+        sender: { name: 'Poemas', address: 'autor@dominio.com' },
+        siteUrl: 'https://nfgbrentano.art.br'
+      });
+      expect(mail.to).toBe('leitor@dominio.com');
+      expect(mail.html).toContain('https://nfgbrentano.art.br/confirmar-inscricao?token=tok%2Fabc%2B123');
+      expect(mail.text).toContain('https://nfgbrentano.art.br/confirmar-inscricao?token=tok%2Fabc%2B123');
+    });
+
+    it('CT04 / CA04: checkRateLimit bloqueia requisições excedentes na janela e libera após expirar', async () => {
+      const store = new Map();
+      const mockDb = {
+        collection: () => ({
+          doc: (id) => ({
+            get: async () => ({ exists: store.has(id), data: () => store.get(id) }),
+            set: async (data) => { store.set(id, data); },
+          }),
+        }),
+      };
+
+      const t0 = 1_700_000_000_000;
+      for (let i = 0; i < 3; i++) {
+        const res = await checkRateLimit({ dbInstance: mockDb, key: 'ip-1', maxRequests: 3, windowMs: 60_000, nowMs: t0 + i * 1000 });
+        expect(res.allowed).toBe(true);
+      }
+
+      const blocked = await checkRateLimit({ dbInstance: mockDb, key: 'ip-1', maxRequests: 3, windowMs: 60_000, nowMs: t0 + 5000 });
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+
+      const afterWindow = await checkRateLimit({ dbInstance: mockDb, key: 'ip-1', maxRequests: 3, windowMs: 60_000, nowMs: t0 + 61_000 });
+      expect(afterWindow.allowed).toBe(true);
+    });
+
+    it('UI de /confirmar-inscricao trata token ausente, 404 e sucesso', async () => {
+      const container = document.createElement('div');
+      delete window.location;
+      window.location = new URL('https://nfgbrentano.art.br/confirmar-inscricao');
+
+      await confirmSubscriptionPage.render(container);
+      expect(container.innerHTML).toContain('Link inválido');
+
+      window.location = new URL('https://nfgbrentano.art.br/confirmar-inscricao?token=inexistente');
+      global.fetch = vi.fn().mockResolvedValue({ status: 404, ok: false });
+      await confirmSubscriptionPage.render(container);
+      expect(container.innerHTML).toContain('Link inválido ou já utilizado');
+
+      window.location = new URL('https://nfgbrentano.art.br/confirmar-inscricao?token=valido');
+      global.fetch = vi.fn().mockResolvedValue({ status: 200, ok: true });
+      await confirmSubscriptionPage.render(container);
+      expect(container.innerHTML).toContain('Inscrição confirmada');
+      expect(getConfirmSubscriptionEndpoint()).toContain('confirmSubscription');
     });
   });
 

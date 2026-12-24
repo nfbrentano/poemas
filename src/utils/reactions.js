@@ -47,27 +47,43 @@ export async function loadReactions(poemId) {
   return { counts, userReactions };
 }
 
+// ID determinístico (SHA-256) garante um único documento por poema + sessão + emoji (RF06).
+export async function reactionDocId(poemId, sessionId, emoji) {
+  const bytes = new TextEncoder().encode(`${poemId}:${sessionId}:${emoji}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function toggleReaction(poemId, emoji) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'offline';
   }
   const sessionId = getSessionId();
+  if (!sessionId) {
+    return null;
+  }
   try {
     const { db } = await import('./firebase.js');
-    const { collection, query, where, getDocs, addDoc } = await import('firebase/firestore');
-    const q = query(
-      collection(db, 'poem_reactions'),
-      where('poem_id', '==', poemId),
-      where('session_id', '==', sessionId),
-      where('emoji', '==', emoji)
-    );
-    const querySnapshot = await getDocs(q);
+    const { doc, getDoc, setDoc } = await import('firebase/firestore');
+    const id = await reactionDocId(poemId, sessionId, emoji);
+    const reactionRef = doc(db, 'poem_reactions', id);
+    const snap = await getDoc(reactionRef);
 
-    if (!querySnapshot.empty) {
+    if (snap.exists()) {
       return 'already_reacted';
-    } else {
-      await addDoc(collection(db, 'poem_reactions'), { poem_id: poemId, emoji, session_id: sessionId });
+    }
+    try {
+      await setDoc(reactionRef, { poem_id: poemId, emoji, session_id: sessionId });
       return 'added';
+    } catch (writeError) {
+      // Cliques simultâneos na mesma sessão disputam o mesmo ID (regras negam update anônimo)
+      if (writeError?.code === 'already-exists' || writeError?.code === 'permission-denied') {
+        const retrySnap = await getDoc(reactionRef).catch(() => null);
+        if (retrySnap?.exists()) {
+          return 'already_reacted';
+        }
+      }
+      throw writeError;
     }
   } catch (error) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {

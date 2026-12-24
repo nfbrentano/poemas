@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   getReadingHistory,
-  recordReading,
-  clearReadingHistory,
-  READING_HISTORY_KEY
+  recordReading
 } from './utils/reading-history.js';
 import {
   buildContinueReadingHtml,

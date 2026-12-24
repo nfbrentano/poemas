@@ -51,8 +51,8 @@ export async function renderCollections(container) {
             </div>
             
             <div style="display: flex; justify-content: flex-end; gap: var(--space-sm); border-top: 1px solid var(--border-subtle); padding-top: var(--space-sm); font-family: var(--font-ui);">
-              <button class="edit-col-btn" data-id="${c.id}" style="font-size: 0.85rem; color: var(--text-primary); transition: color var(--transition-fast); background: transparent; border: none; cursor: pointer;">Editar</button>
-              <button class="delete-col-btn" data-id="${c.id}" style="font-size: 0.85rem; color: var(--error); opacity: 0.7; transition: opacity var(--transition-fast); background: transparent; border: none; cursor: pointer;">Excluir</button>
+              <button class="edit-col-btn" data-id="${escapeHtml(c.id)}" style="font-size: 0.85rem; color: var(--text-primary); transition: color var(--transition-fast); background: transparent; border: none; cursor: pointer;">Editar</button>
+              <button class="delete-col-btn" data-id="${escapeHtml(c.id)}" style="font-size: 0.85rem; color: var(--error); opacity: 0.7; transition: opacity var(--transition-fast); background: transparent; border: none; cursor: pointer;">Excluir</button>
             </div>
           </div>
         `;
@@ -208,8 +208,8 @@ export async function renderCollections(container) {
                   ${poems.map(p => {
                     const isChecked = associatedSet.has(p.id);
                     return `
-                      <label class="checklist-item" data-title="${p.title.toLowerCase()}" style="display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-3xs) var(--space-2xs); cursor: pointer; border-radius: 2px; transition: background-color var(--transition-fast);">
-                        <input type="checkbox" name="associated-poems" value="${p.id}" ${isChecked ? 'checked' : ''} style="cursor: pointer;">
+                      <label class="checklist-item" data-title="${escapeHtml(p.title.toLowerCase())}" style="display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-3xs) var(--space-2xs); cursor: pointer; border-radius: 2px; transition: background-color var(--transition-fast);">
+                        <input type="checkbox" name="associated-poems" value="${escapeHtml(p.id)}" ${isChecked ? 'checked' : ''} style="cursor: pointer;">
                         <span style="font-size: 0.9rem; color: var(--text-primary);">${escapeHtml(p.title)}</span>
                         <span style="font-size: 0.7rem; color: ${p.status === 'published' ? 'var(--success)' : 'var(--text-muted)'}; margin-left: auto; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid ${p.status === 'published' ? 'var(--success)' : 'var(--border-strong)'}; padding: 1px 4px; border-radius: 1px; font-family: var(--font-ui);">
                           ${p.status === 'published' ? 'Publicado' : 'Rascunho'}
@@ -387,7 +387,7 @@ export async function renderCollections(container) {
           }
 
           orderListContainer.innerHTML = unwrapSafeHTML(orderedPoems.map((p, index) => `
-            <div class="poem-order-item" data-id="${p.id}" data-index="${index}" draggable="true" tabindex="0" role="listitem"
+            <div class="poem-order-item" data-id="${escapeHtml(p.id)}" data-index="${index}" draggable="true" tabindex="0" role="listitem"
                  style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 2px; cursor: grab; user-select: none; transition: background-color var(--transition-fast), border-color var(--transition-fast);">
               <span class="order-handle" title="Arraste para mover" style="color: var(--text-muted); font-size: 1rem; cursor: grab; padding: 0 4px;">⠿</span>
               <span class="order-num" style="font-family: var(--font-ui); font-size: 0.8rem; color: var(--text-muted); width: 22px; text-align: right; font-variant-numeric: tabular-nums;">${index + 1}.</span>

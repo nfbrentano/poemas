@@ -129,8 +129,8 @@ export async function renderList(container) {
                 👁 ${count}
               </td>
               <td style="padding: var(--space-md) 0; text-align: right; font-family: var(--font-ui);">
-                <a href="${import.meta.env.BASE_URL}admin?view=editor&id=${p.id}" data-link style="color: var(--text-primary); margin-right: var(--space-md); font-size: 0.85rem; transition: color var(--transition-fast); text-decoration: none;">Editar</a>
-                <button class="delete-btn" data-id="${p.id}" style="color: var(--error); font-size: 0.85rem; opacity: 0.7; transition: opacity var(--transition-fast); background: transparent; border: none; cursor: pointer; padding: 0;">Excluir</button>
+                <a href="${import.meta.env.BASE_URL}admin?view=editor&id=${escapeHtml(encodeURIComponent(p.id))}" data-link style="color: var(--text-primary); margin-right: var(--space-md); font-size: 0.85rem; transition: color var(--transition-fast); text-decoration: none;">Editar</a>
+                <button class="delete-btn" data-id="${escapeHtml(p.id)}" style="color: var(--error); font-size: 0.85rem; opacity: 0.7; transition: opacity var(--transition-fast); background: transparent; border: none; cursor: pointer; padding: 0;">Excluir</button>
               </td>
             </tr>
           `;

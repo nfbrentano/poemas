@@ -19,7 +19,9 @@ export const routes = {
   '/favoritos': () => import('./pages/favorites.js').then(m => m.default),
   '/arquivo': () => import('./pages/archive.js').then(m => m.default),
   '/unsubscribe': () => import('./pages/unsubscribe.js').then(m => m.default),
-  '/cancelar-inscricao': () => import('./pages/unsubscribe.js').then(m => m.default)
+  '/cancelar-inscricao': () => import('./pages/unsubscribe.js').then(m => m.default),
+  '/confirmar-inscricao': () => import('./pages/confirm-subscription.js').then(m => m.default),
+  '/confirm-subscription': () => import('./pages/confirm-subscription.js').then(m => m.default)
 };
 
 let currentViewComponent = null;

@@ -155,8 +155,8 @@ export async function sendDailyPoem({ dbInstance, transporterInstance, log = con
       subject: `Poema do Dia: ${randomPoem.title}`,
       html: htmlContent,
       headers: {
-        'List-Unsubscribe': `<${baseUrl}unsubscribe?token=daily-author>, <mailto:${gmailUser}?subject=Unsubscribe%20daily-author>`,
-        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+        // Sem One-Click: o envio diário vai para uma lista fixa (DAILY_POEM_RECIPIENTS), sem token
+        'List-Unsubscribe': `<mailto:${gmailUser}?subject=Unsubscribe%20daily-author>`
       }
     });
     

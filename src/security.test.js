@@ -333,7 +333,8 @@ describe('Hardening de CSP, sanitizeUrl, Router e Dashboard (Auditoria de Segura
     const unsubStart = indexSource.indexOf('exports.unsubscribeNewsletter = onRequest(');
     const unsubBlock = indexSource.slice(unsubStart, indexSource.indexOf('exports.sendNewsletter', unsubStart));
     expect(unsubBlock).toContain('req.method !== "POST"');
-    expect(unsubBlock).not.toContain('req.query?.token');
+    // O token na query vale só em POST: é o que o descadastro em um clique (RFC 8058) exige
+    expect(unsubBlock.indexOf('req.method !== "POST"')).toBeLessThan(unsubBlock.indexOf('req.query?.token'));
 
     const sendStart = indexSource.indexOf('exports.sendNewsletter = onCall(');
     const sendBlock = indexSource.slice(sendStart, indexSource.indexOf('exports.sendPushNotification', sendStart));

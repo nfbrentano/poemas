@@ -1,6 +1,7 @@
 import { listDocs, callFunction } from './data.js';
 import { escapeHtml, unwrapSafeHTML } from '../../utils/html.js';
 import { debounce } from './debounce.js';
+import { describeNewsletterResult } from './newsletter-result.js';
 
 export async function renderEmailHistory(container) {
     container.innerHTML = '<div class="loading">Carregando histórico e dados...</div>';
@@ -160,7 +161,7 @@ export async function renderEmailHistory(container) {
           <div class="modal-content" style="max-width: 500px; display: flex; flex-direction: column; gap: var(--space-md);">
             <h3 style="font-family: var(--font-display); font-size: 1.6rem; color: var(--text-primary); margin: 0; border-bottom: 1px solid var(--border-subtle); padding-bottom: var(--space-2xs);">Novo Disparo de Newsletter</h3>
             <p style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5; margin: 0;">
-              Selecione uma obra publicada para enviar por e-mail a todos os assinantes ativos.
+              Selecione uma obra publicada para enviar por e-mail aos assinantes ativos. Quem já recebeu esta obra não recebe de novo.
             </p>
             
             <form id="manual-dispatch-form" style="display: flex; flex-direction: column; gap: var(--space-md); margin-top: var(--space-2xs);">
@@ -168,7 +169,7 @@ export async function renderEmailHistory(container) {
                 <label for="dispatch-poem-select" style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-secondary);">Selecione a Obra</label>
                 <select id="dispatch-poem-select" required style="padding: var(--space-xs); border: 1px solid var(--border-strong); background: var(--bg-primary); color: var(--text-primary); border-radius: 4px; font-size: 0.95rem; cursor: pointer; width: 100%;">
                   <option value="" disabled selected>Escolha um poema...</option>
-                  ${publishedPoems.map(p => `<option value="${p.id}">${escapeHtml(p.title)}</option>`).join('')}
+                  ${publishedPoems.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join('')}
                 </select>
                 ${publishedPoems.length === 0 ? '<p style="color: var(--error); font-size: 0.8rem; margin: 4px 0 0 0;">Nenhuma obra publicada disponível.</p>' : ''}
               </div>
@@ -348,15 +349,22 @@ export async function renderEmailHistory(container) {
       let selectedLogForResend = null;
       
       // Set up Reenviar actions
-      const handleResendAction = async (poemId, poemTitle, buttonEl, channel = 'newsletter') => {
+      const handleResendAction = async (log, poemTitle, buttonEl) => {
+        const poemId = log?.poem_id;
+        const channel = log?.channel || 'newsletter';
         if (!poemId) {
           alert('Não é possível reenviar: id da obra indisponível.');
           return;
         }
         const isPush = channel === 'push';
-        const confirmText = isPush
-          ? `Deseja disparar novamente a notificação Web Push da obra "${poemTitle}" para ${pushSubsCount} inscrição(ões) ativa(s)?`
-          : `Deseja reenviar a newsletter da obra "${poemTitle}" para todos os assinantes ativos?`;
+        // Log de envio individual reenvia somente para o mesmo endereço
+        const targetEmail = !isPush && log.type === 'individual' ? log.target_email : null;
+        let confirmText = `Deseja enviar a newsletter da obra "${poemTitle}" aos assinantes ativos que ainda não a receberam?`;
+        if (isPush) {
+          confirmText = `Deseja disparar novamente a notificação Web Push da obra "${poemTitle}" para ${pushSubsCount} inscrição(ões) ativa(s)?`;
+        } else if (targetEmail) {
+          confirmText = `Deseja reenviar a newsletter da obra "${poemTitle}" somente para ${targetEmail}?`;
+        }
         if (!confirm(confirmText)) {
           return;
         }
@@ -374,9 +382,10 @@ export async function renderEmailHistory(container) {
               `Web Push para "${poemTitle}" concluído: ${data?.sent || 0} entregue(s), ${data?.failed || 0} falha(s), ${data?.removed || 0} expirada(s) removida(s).`
             );
           } else {
-            const { data, error: fnError } = await callFunction('sendNewsletter', { poemId });
+            const payload = targetEmail ? { poemId, targetEmail } : { poemId };
+            const { data, error: fnError } = await callFunction('sendNewsletter', payload);
             if (fnError) throw fnError;
-            alert(`Newsletter para "${poemTitle}" reenviada com sucesso para ${data?.count || 0} assinantes!`);
+            alert(`Newsletter "${poemTitle}": ${describeNewsletterResult(data)}.`);
           }
           detailsModal.style.display = 'none';
           renderEmailHistory(container);
@@ -401,10 +410,9 @@ export async function renderEmailHistory(container) {
         e.preventDefault();
         if (selectedLogForResend && selectedLogForResend.poem_id) {
           await handleResendAction(
-            selectedLogForResend.poem_id,
+            selectedLogForResend,
             selectedLogForResend.poems?.title || 'Desconhecido',
-            e.currentTarget,
-            selectedLogForResend.channel
+            e.currentTarget
           );
         }
       });
@@ -459,8 +467,8 @@ export async function renderEmailHistory(container) {
               <td style="padding: var(--space-md) 0;">${statusBadge}</td>
               <td style="padding: var(--space-md) 0; font-family: var(--font-ui); font-size: 0.85rem; color: var(--text-muted); max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${detailsPreview}</td>
               <td style="padding: var(--space-md) 0; text-align: right; font-family: var(--font-ui);">
-                <button class="view-details-btn" data-id="${log.id}" style="color: var(--text-primary); background: transparent; border: none; cursor: pointer; font-size: 0.85rem; margin-right: var(--space-sm); transition: color var(--transition-fast); text-decoration: underline; padding: 0;">Detalhes</button>
-                <button class="resend-log-btn" data-poem-id="${log.poem_id || ''}" data-channel="${escapeHtml(log.channel || 'newsletter')}" data-title="${escapeHtml(title)}" style="color: var(--accent-subtle); background: transparent; border: none; cursor: pointer; font-size: 0.85rem; transition: opacity var(--transition-fast); text-decoration: none; padding: 0; font-weight: 500;">Reenviar</button>
+                <button class="view-details-btn" data-id="${escapeHtml(log.id)}" style="color: var(--text-primary); background: transparent; border: none; cursor: pointer; font-size: 0.85rem; margin-right: var(--space-sm); transition: color var(--transition-fast); text-decoration: underline; padding: 0;">Detalhes</button>
+                <button class="resend-log-btn" data-log-id="${escapeHtml(log.id)}" data-title="${escapeHtml(title)}" style="color: var(--accent-subtle); background: transparent; border: none; cursor: pointer; font-size: 0.85rem; transition: opacity var(--transition-fast); text-decoration: none; padding: 0; font-weight: 500;">Reenviar</button>
               </td>
             </tr>
           `;
@@ -507,7 +515,9 @@ export async function renderEmailHistory(container) {
             const resendModalBtn = container.querySelector('#resend-from-modal-btn');
             if (log.poem_id) {
               resendModalBtn.style.display = 'inline-block';
-              resendModalBtn.innerText = isSuccess ? 'Disparar Novamente' : 'Tentar Reenviar';
+              const isCampaign = log.type === 'newsletter' && log.channel !== 'push';
+              const againLabel = isCampaign ? 'Enviar a quem falta' : 'Disparar Novamente';
+              resendModalBtn.innerText = isSuccess ? againLabel : 'Tentar Reenviar';
             } else {
               resendModalBtn.style.display = 'none';
             }
@@ -520,10 +530,8 @@ export async function renderEmailHistory(container) {
         tbody.querySelectorAll('.resend-log-btn').forEach(btn => {
           btn.addEventListener('click', (e) => {
             e.preventDefault();
-            const poemId = btn.dataset.poemId;
-            const title = btn.dataset.title;
-            const channel = btn.dataset.channel || 'newsletter';
-            handleResendAction(poemId, title, btn, channel);
+            const log = filteredLogs.find(l => l.id === btn.dataset.logId);
+            handleResendAction(log, btn.dataset.title, btn);
           });
         });
       };
@@ -684,7 +692,7 @@ export async function renderEmailHistory(container) {
           if (targetEmail) {
             alert(`Newsletter para "${poemTitle}" enviada com sucesso para o e-mail: ${targetEmail}!`);
           } else {
-            alert(`Newsletter para "${poemTitle}" enviada com sucesso para ${data?.count || 0} assinantes!`);
+            alert(`Newsletter "${poemTitle}": ${describeNewsletterResult(data)}.`);
           }
 
           if (data?.logError) {

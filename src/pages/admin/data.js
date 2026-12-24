@@ -296,10 +296,13 @@ export function getPublicFileUrl(bucket, fileName) {
   return `https://firebasestorage.googleapis.com/v0/b/${import.meta.env.VITE_FIREBASE_STORAGE_BUCKET}/o/${encodeURIComponent(bucket + '%2F' + fileName)}?alt=media`;
 }
 
+// O cliente desiste em 70s por padrão; o envio da newsletter pode levar até o timeout da função (540s).
+const CALLABLE_OPTIONS = { sendNewsletter: { timeout: 540000 } };
+
 export async function callFunction(name, body) {
   try {
     const functions = await getFirebaseFunctions();
-    const result = await httpsCallable(functions, name)(body);
+    const result = await httpsCallable(functions, name, CALLABLE_OPTIONS[name])(body);
     return { data: result.data, error: null };
   } catch (error) {
     return { error };

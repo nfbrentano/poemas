@@ -81,9 +81,11 @@ export const newsletter = {
             }
             subForm.reset();
           }
-        } else if (res.status === 400) {
+        } else if (res.status === 400 || res.status === 429) {
           if (msgEl) {
-            msgEl.textContent = data.message || 'Por favor, insira um e-mail válido.';
+            msgEl.textContent = data.message || (res.status === 429
+              ? 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'
+              : 'Por favor, insira um e-mail válido.');
             msgEl.style.color = 'var(--error)';
           }
         } else {

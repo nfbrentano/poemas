@@ -797,7 +797,9 @@ async function prerender() {
       { route: 'admin', title: 'Painel Admin — Natanael Fernando Gatti Brentano', description: 'Área administrativa para gestão de poemas e métricas.', robots: 'noindex, nofollow' },
       { route: 'login', title: 'Login Admin — Natanael Fernando Gatti Brentano', description: 'Acesso ao painel administrativo.', robots: 'noindex, nofollow' },
       { route: 'unsubscribe', title: 'Cancelar Inscrição — Natanael Fernando Gatti Brentano', description: 'Cancelamento de inscrição na newsletter de poemas.', robots: 'noindex, nofollow' },
-      { route: 'cancelar-inscricao', title: 'Cancelar Inscrição — Natanael Fernando Gatti Brentano', description: 'Cancelamento de inscrição na newsletter de poemas.', robots: 'noindex, nofollow' }
+      { route: 'cancelar-inscricao', title: 'Cancelar Inscrição — Natanael Fernando Gatti Brentano', description: 'Cancelamento de inscrição na newsletter de poemas.', robots: 'noindex, nofollow' },
+      { route: 'confirmar-inscricao', title: 'Confirmar Inscrição — Natanael Fernando Gatti Brentano', description: 'Confirmação de inscrição na newsletter de poemas.', robots: 'noindex, nofollow' },
+      { route: 'confirm-subscription', title: 'Confirmar Inscrição — Natanael Fernando Gatti Brentano', description: 'Confirmação de inscrição na newsletter de poemas.', robots: 'noindex, nofollow' }
     ];
 
     for (const sr of staticRoutes) {
@@ -1348,7 +1350,7 @@ async function prerender() {
       } else {
         locMatches = [...sitemapContent.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].trim());
       }
-      const privateRoutes = ['/admin', '/login', '/unsubscribe', '/cancelar-inscricao'];
+      const privateRoutes = ['/admin', '/login', '/unsubscribe', '/cancelar-inscricao', '/confirmar-inscricao', '/confirm-subscription'];
 
       for (const loc of locMatches) {
         // Guard 1: Ensure no private routes in sitemap

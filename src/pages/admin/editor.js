@@ -3,6 +3,7 @@ import { navigateTo } from '../../router.js';
 import { escapeHtml, sanitizeUrl, unwrapSafeHTML } from '../../utils/html.js';
 import { formatPoemForAnimation, normalizePoemContent } from '../../utils/text-format.js';
 import { debounce } from './debounce.js';
+import { describeNewsletterResult } from './newsletter-result.js';
 import {
   calculatePoemMetrics,
   saveDraft,
@@ -880,7 +881,7 @@ export async function renderEditor(container, id) {
             publishBtn.innerText = 'Enviando newsletter...';
             const { data, error: fnError } = await callFunction('sendNewsletter', { poemId });
             if (fnError) throw fnError;
-            newsletterMsg = `Newsletter enviada com sucesso para ${data?.count || 0} assinantes.`;
+            newsletterMsg = `Newsletter: ${describeNewsletterResult(data)}.`;
           } catch (err) {
             console.error('Newsletter erro:', err);
             let detailedMsg = '';
