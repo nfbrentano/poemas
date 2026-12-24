@@ -10,8 +10,82 @@ import { getPublishedPoems } from '../utils/poems-store.js';
 import { getSentimentName } from '../data/sentiments.js';
 import { getFavoriteSlugs } from '../utils/favorites.js';
 import { filterPublishedMostRead, renderMostReadMarkup, MOST_READ_LIMIT } from '../utils/most-read.js';
+import { getReadingHistory } from '../utils/reading-history.js';
 
 let cachedMostReadData = null;
+
+/** Chave usada para indicar que o bloco "Continuar lendo" foi dispensado. */
+export const CONTINUE_READING_DISMISSED_KEY = 'poemas_continue_reading_dismissed_v1';
+
+/**
+ * Constrói o HTML do bloco "Continuar lendo" (RF01, RF02, RF03, RF04, RNF01, RNF02).
+ * Deve ser chamado apenas no cliente (usa localStorage).
+ *
+ * @param {Array<object>} publishedPoems - poemas publicados (para validar slugs, RF04/CA04)
+ * @param {string} baseUrl
+ * @returns {{ html: string, lastSlug: string, lastTitle: string }} ou { html: '' } quando não há bloco
+ */
+export function buildContinueReadingHtml(publishedPoems, baseUrl = '/') {
+  try {
+    const dismissed = localStorage.getItem(CONTINUE_READING_DISMISSED_KEY);
+    if (dismissed === 'true') return { html: '' };
+
+    const history = getReadingHistory();
+    if (!history || history.length === 0) return { html: '' };
+
+    // RF04/CA04: ignorar itens cujo poema não está mais publicado
+    const publishedSlugs = new Set((publishedPoems || []).map(p => p.slug));
+    const validHistory = history.filter(item => publishedSlugs.has(item.slug));
+    if (validHistory.length === 0) return { html: '' };
+
+    const last = validHistory[0];
+
+    // RF02/CA02: se a leitura foi dentro de uma coleção, procurar o próximo poema
+    let nextInCollectionHtml = '';
+    if (last.collectionSlug) {
+      const colPoems = (publishedPoems || [])
+        .filter(p => Array.isArray(p.collection_slugs) && p.collection_slugs.includes(last.collectionSlug))
+        .sort((a, b) => {
+          const tA = a.published_at ? new Date(a.published_at).getTime() : 0;
+          const tB = b.published_at ? new Date(b.published_at).getTime() : 0;
+          return tA - tB;
+        });
+      const idx = colPoems.findIndex(p => p.slug === last.slug);
+      const next = idx >= 0 && idx < colPoems.length - 1 ? colPoems[idx + 1] : null;
+      if (next) {
+        nextInCollectionHtml = `
+          <a
+            href="${baseUrl}poema/${escapeHtml(next.slug)}/?colecao=${encodeURIComponent(last.collectionSlug)}"
+            data-link
+            class="continue-reading-next-link"
+          >Próximo da coleção: ${escapeHtml(next.title)} →</a>`;
+      }
+    }
+
+    const html = `
+      <section class="continue-reading-block fade-in" aria-label="Continuar lendo" id="continue-reading-block">
+        <div class="continue-reading-inner">
+          <span class="continue-reading-label">— continuar lendo —</span>
+          <a href="${baseUrl}poema/${escapeHtml(last.slug)}/" data-link class="continue-reading-link">
+            ${escapeHtml(last.title)}
+          </a>
+          ${nextInCollectionHtml}
+          <button
+            type="button"
+            class="continue-reading-dismiss"
+            id="continue-reading-dismiss-btn"
+            aria-label="Dispensar bloco continuar lendo"
+            title="Dispensar"
+          >×</button>
+        </div>
+      </section>
+    `;
+
+    return { html, lastSlug: last.slug, lastTitle: last.title };
+  } catch (_) {
+    return { html: '' };
+  }
+}
 
 export function resetMostReadClientCache() {
   cachedMostReadData = null;
@@ -399,6 +473,10 @@ export default {
       mostReadHtml = renderMostReadMarkup(mostReadPoems, { baseUrl: BASE_URL, favoriteSlugs: favSlugs });
     }
 
+    // Bloco "Continuar lendo" (RF01–RF04, RNF01, RNF02) — só no cliente, sem filtragem ativa
+    const continueReadingResult = !isFiltering ? buildContinueReadingHtml(poems, BASE_URL) : { html: '' };
+    const continueReadingHtml = continueReadingResult.html;
+
     container.innerHTML = unwrapSafeHTML(`
       <div class="home-layout">
         ${heroHtml}
@@ -411,6 +489,8 @@ export default {
           </a>
         </section>
         ` : ''}
+
+        ${continueReadingHtml}
 
         ${mostReadHtml}
 
@@ -443,6 +523,21 @@ export default {
     container.removeAttribute('data-prerendered');
     
     newsletter.init();
+
+    // Setup do botão "Dispensar" do bloco "Continuar lendo" (RF03/CA03)
+    const dismissBtn = container.querySelector('#continue-reading-dismiss-btn');
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        try {
+          localStorage.setItem(CONTINUE_READING_DISMISSED_KEY, 'true');
+        } catch (_) {}
+        const block = container.querySelector('#continue-reading-block');
+        if (block) block.remove();
+      });
+    }
+
+    // Ocultar bloco "Continuar lendo" durante busca (como POD e Most Read)
+    const continueReadingBlock = container.querySelector('#continue-reading-block');
     await filterChips.init(container, tags, poems);
 
     // Setup Event Listeners for featured share
@@ -526,10 +621,12 @@ export default {
         if (podSection) podSection.style.display = 'none';
         if (mostReadSection) mostReadSection.style.display = 'none';
         if (heroSection) heroSection.style.display = 'none';
+        if (continueReadingBlock) continueReadingBlock.style.display = 'none';
       } else {
         if (podSection) podSection.style.display = 'block';
         if (mostReadSection) mostReadSection.style.display = '';
         if (heroSection) heroSection.style.display = 'block';
+        if (continueReadingBlock) continueReadingBlock.style.display = '';
       }
     };
 

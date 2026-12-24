@@ -31,9 +31,10 @@ export function getReadingHistory() {
  * @param {object} params
  * @param {string} params.slug
  * @param {string} params.title
- * @returns {Array<{ slug: string, title: string, readAt: string }>}
+ * @param {string} [params.collectionSlug] - slug da coleção em que o poema foi lido (opcional; usado pelo bloco "Continuar lendo" para sugerir o próximo da série)
+ * @returns {Array<{ slug: string, title: string, readAt: string, collectionSlug?: string }>}
  */
-export function recordReading({ slug, title }) {
+export function recordReading({ slug, title, collectionSlug }) {
   if (!slug || typeof slug !== 'string') return getReadingHistory();
 
   try {
@@ -48,6 +49,10 @@ export function recordReading({ slug, title }) {
       title: title && typeof title === 'string' ? title.trim() : 'Sem título',
       readAt: new Date().toISOString()
     };
+
+    if (collectionSlug && typeof collectionSlug === 'string' && collectionSlug.trim()) {
+      newItem.collectionSlug = collectionSlug.trim();
+    }
 
     const updated = [newItem, ...filtered].slice(0, MAX_HISTORY_ITEMS);
     localStorage.setItem(READING_HISTORY_KEY, JSON.stringify(updated));

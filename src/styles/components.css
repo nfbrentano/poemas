@@ -1492,7 +1492,84 @@ input, textarea {
   .pod-title { font-size: 2rem; }
 }
 
-/* 1b. Mais Lidos (Home) */
+/* 1b. Continuar lendo (Home) */
+.continue-reading-block {
+  max-width: var(--container-main);
+  margin: 0 auto var(--space-md) auto;
+  padding: var(--space-md) var(--space-lg);
+  background: var(--bg-subtle, var(--bg-secondary));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+  position: relative;
+}
+
+.continue-reading-inner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.continue-reading-label {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.continue-reading-link {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--text-primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+.continue-reading-link:hover {
+  text-decoration: underline;
+}
+
+.continue-reading-next-link {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-decoration: none;
+  margin-left: var(--space-sm);
+}
+.continue-reading-next-link:hover {
+  text-decoration: underline;
+}
+
+.continue-reading-dismiss {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0 4px;
+  margin-left: auto;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.continue-reading-dismiss:hover {
+  opacity: 1;
+}
+
+@media (max-width: 600px) {
+  .continue-reading-block {
+    padding: var(--space-sm) var(--space-md);
+  }
+  .continue-reading-inner {
+    gap: var(--space-xs);
+  }
+  .continue-reading-next-link {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* 1c. Mais Lidos (Home) */
 .most-read {
   max-width: var(--container-main);
   margin: 0 auto var(--space-lg) auto;
