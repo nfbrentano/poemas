@@ -10,7 +10,8 @@ const STATIC_ASSETS = [
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
   '/fonts/merriweather-v33-latin-regular.woff2',
-  '/fonts/cormorant-garamond-v21-latin-regular.woff2'
+  '/fonts/cormorant-garamond-v21-latin-regular.woff2',
+  /* __VITE_ASSETS__ */
 ];
 
 const AMBIENT_SOUND_ASSETS = [
@@ -51,16 +52,33 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            console.log('[SW] Deleting old cache:', cacheName);
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches.keys().then(async (cacheNames) => {
+      // RF02/CA02: ao trocar de versão, copiar entradas de poemas (/poema/*) e sons (/sounds/*)
+      // do cache anterior para o novo, antes de apagá-lo, para que o conteúdo visitado sobreviva ao deploy.
+      const oldCaches = cacheNames.filter(name => name !== CACHE_NAME);
+      const newCache = await caches.open(CACHE_NAME);
+
+      await Promise.all(oldCaches.map(async (oldName) => {
+        try {
+          const oldCache = await caches.open(oldName);
+          const keys = await oldCache.keys();
+          await Promise.all(keys.map(async (request) => {
+            try {
+              const url = new URL(request.url);
+              const keep = url.pathname.startsWith('/poema/') || url.pathname.startsWith('/sounds/');
+              if (!keep) return;
+              const existing = await newCache.match(request);
+              if (existing) return; // já está no novo cache
+              const response = await oldCache.match(request);
+              if (response) await newCache.put(request, response);
+            } catch (_) {}
+          }));
+        } catch (_) {}
+        return caches.delete(oldName);
+      }));
+
+      return self.clients.claim();
+    })
   );
 });
 

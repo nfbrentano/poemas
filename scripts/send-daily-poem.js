@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'url';
 import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, collection, getDocs, query, where, addDoc } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, query, where, addDoc, setDoc, doc, getDoc } from 'firebase/firestore';
 import nodemailer from 'nodemailer';
 import { getPoemOfDay } from '../src/utils/poemOfDay.js';
 import { reportError } from '../src/utils/error-reporter.js';
@@ -98,6 +98,53 @@ export function getDailyPoemRecipients() {
 
 const baseUrl = 'https://nfgbrentano.art.br/';
 
+/**
+ * Retorna a data atual no fuso BRT (America/Sao_Paulo) no formato YYYY-MM-DD.
+ * Usada como chave de deduplicação de envio diário (RF04/CA04).
+ * @returns {string}
+ */
+export function getTodayBRT() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+}
+
+/**
+ * Verifica no Firestore se o e-mail diário já foi enviado hoje (BRT).
+ * @param {import('firebase/firestore').Firestore} db
+ * @returns {Promise<boolean>}
+ */
+async function alreadySentToday(db) {
+  try {
+    const today = getTodayBRT();
+    const ref = doc(db, 'daily_poem_log', today);
+    const snap = await getDoc(ref);
+    return snap.exists();
+  } catch {
+    // Em caso de falha na leitura, deixar o envio prosseguir (melhor duplicar do que pular).
+    return false;
+  }
+}
+
+/**
+ * Registra no Firestore que o e-mail diário foi enviado hoje (BRT).
+ * @param {import('firebase/firestore').Firestore} db
+ * @param {string} poemTitle
+ * @param {string} messageId
+ */
+async function markSentToday(db, poemTitle, messageId) {
+  try {
+    const today = getTodayBRT();
+    const ref = doc(db, 'daily_poem_log', today);
+    await setDoc(ref, {
+      sent_date: today,
+      poem_title: poemTitle,
+      message_id: messageId,
+      sent_at: new Date().toISOString()
+    });
+  } catch {
+    // Falha silenciosa no log — o e-mail já foi enviado com sucesso.
+  }
+}
+
 export async function sendDailyPoem({ dbInstance, transporterInstance, log = console.log, errorLog = console.error } = {}) {
   const firebaseConfig = getFirebaseConfig();
   const gmailUser = process.env.GMAIL_USER;
@@ -141,6 +188,13 @@ export async function sendDailyPoem({ dbInstance, transporterInstance, log = con
       return { success: true, count: 0 };
     }
     
+    // RF04/CA04: não enviar se já foi enviado hoje em BRT.
+    const sent = await alreadySentToday(db);
+    if (sent) {
+      log(`[daily-poem] E-mail já enviado hoje (${getTodayBRT()} BRT). Pulando envio duplicado.`);
+      return { success: true, count: 0, skipped: true };
+    }
+
     // Pick a random poem
     const randomPoem = getPoemOfDay(poems);
     const recipients = getDailyPoemRecipients();
@@ -161,6 +215,8 @@ export async function sendDailyPoem({ dbInstance, transporterInstance, log = con
     });
     
     log('Email sent successfully. Response:', info.messageId);
+    // RF04/CA04: registrar no Firestore para evitar reenvio no mesmo dia BRT.
+    await markSentToday(db, randomPoem.title, info.messageId);
     return { success: true, count: recipients.length, messageId: info.messageId };
   } catch (err) {
     errorLog('Failed to send daily poem:', err);

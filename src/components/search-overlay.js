@@ -296,9 +296,12 @@ export const searchOverlay = {
           tags: (docData.tags || []).map(normalizeForSearch)
         }
       }));
-      this.allPoemsCache = data;
-      this.populateDynamicFilters(this.allPoemsCache);
-      return this.allPoemsCache;
+      // RF03/CA03: não cachear lista vazia — garante nova tentativa quando a conexão voltar.
+      if (data.length > 0) {
+        this.allPoemsCache = data;
+      }
+      this.populateDynamicFilters(data);
+      return data;
     } catch (error) {
       console.error('Error fetching all poems for search cache:', error);
       return [];
@@ -512,6 +515,12 @@ export const searchOverlay = {
 
   init() {
     if (this.overlay) return;
+
+    // RF03/CA03: ao recuperar conexão, limpar o cache da busca e do aleatório para nova tentativa.
+    window.addEventListener('online', () => {
+      this.allPoemsCache = null;
+      import('../utils/navigation.js').then(m => m.invalidatePublishedSlugsCache?.()).catch(() => {});
+    }, { once: false });
 
     window.addEventListener('popstate', (e) => {
       if (this.overlay && this.overlay.classList.contains('active') && (!e.state || !e.state.searchOpen)) {
