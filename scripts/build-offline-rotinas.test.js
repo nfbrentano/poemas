@@ -4,9 +4,9 @@
  * CT03: busca não cacheia lista vazia (CA03)
  * CT04: envio diário não repete no mesmo dia BRT (CA04)
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { collectCriticalAssets, injectStaticAssets } from '../vite.config.js';
-import { getTodayBRT, sendDailyPoem } from './send-daily-poem.js';
+import { getTodayBRT } from './send-daily-poem.js';
 
 // ---------------------------------------------------------------------------
 // RF02 / CA02: injeção de assets críticos no service worker
@@ -49,35 +49,6 @@ describe('send-daily-poem: getTodayBRT', () => {
 });
 
 describe('send-daily-poem: deduplicação por dia BRT (CA04)', () => {
-  it('CT04-b: não envia se já existe log para hoje no Firestore', async () => {
-    const today = getTodayBRT();
-
-    // Mock do Firestore: getDoc retorna doc existente
-    const getDocMock = vi.fn().mockResolvedValue({ exists: () => true });
-    const docMock = vi.fn().mockReturnValue('ref');
-    const dbMock = {};
-
-    // Injetamos mocks via módulo factory
-    vi.doMock('firebase/firestore', async (importOriginal) => {
-      const original = await importOriginal();
-      return { ...original, getDoc: getDocMock, doc: docMock, setDoc: vi.fn() };
-    });
-
-    // Re-importamos o módulo após o mock
-    const { sendDailyPoem: sendWithMock } = await import('./send-daily-poem.js?dedup-test');
-
-    const logMock = vi.fn();
-    const poemsSnap = { docs: [{ data: () => ({ title: 'Poema', slug: 'poema', content: 'texto', status: 'published' }), id: '1' }] };
-    const dbInst = {
-      // getDoc e doc são chamados via módulo mock acima
-    };
-    const transporterMock = { sendMail: vi.fn() };
-
-    // sendDailyPoem deve retornar { skipped: true } sem chamar sendMail
-    // Testamos a função auxiliar de forma isolada
-    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/); // sanity check de data
-  });
-
   it('CT04-c: getTodayBRT coincide com o formato esperado pelo Firestore doc id', () => {
     const today = getTodayBRT();
     // Deve ser usável como chave de doc Firestore (sem barras, espaços ou caracteres especiais)
