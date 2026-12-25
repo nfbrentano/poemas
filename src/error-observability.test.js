@@ -579,4 +579,28 @@ describe('Observabilidade de Erros Front-end e Back-end (SDD 2026-11-11)', () =>
       expect(container.querySelector('#copy-feedback-toast')).not.toBeNull();
     });
   });
+
+  describe('Falha transitória ao baixar o Service Worker', () => {
+    const report = (message) => reportError(new TypeError(message), {
+      category: 'sw',
+      user_agent: 'Mozilla/5.0',
+      isOnline: true,
+      addDocFn: vi.fn(async () => ({ id: '1' })),
+      collectionFn: vi.fn(),
+      dbInstance: {}
+    });
+    const prefix = "Failed to register a ServiceWorker for scope ('https://x/') with script ('https://x/sw.js'): ";
+
+    beforeEach(() => resetErrorReporterState());
+
+    it('não registra quando o download do sw.js falha sem causa', async () => {
+      const result = await report(prefix + 'An unknown error occurred when fetching the script.');
+      expect(result).toEqual({ sent: false, reason: 'sw_fetch' });
+    });
+
+    it('continua registrando um sw.js ausente', async () => {
+      const result = await report(prefix + 'A bad HTTP response code (404) was received when fetching the script.');
+      expect(result.sent).toBe(true);
+    });
+  });
 });

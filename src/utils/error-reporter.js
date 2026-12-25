@@ -32,6 +32,10 @@ export const FIELD_LIMITS = {
 const BOT_UA_REGEX = /bot|crawler|spider|Googlebot|bingbot|facebookexternalhit|HeadlessChrome|Lighthouse/i;
 const NETWORK_ERR_REGEX = /failed to fetch|networkerror|network request failed|load failed|offline|unavailable|err_internet_disconnected|importing a module script failed|error loading dynamically imported module/i;
 
+// Falha ao baixar o sw.js (rede, robô, deploy em andamento). Arquivo ausente ou
+// com erro gera outra mensagem e continua sendo registrado.
+const SW_FETCH_ERR_REGEX = /unknown error occurred when fetching the script/i;
+
 const seenFingerprints = new Set();
 let sessionErrorCount = 0;
 let isReporting = false;
@@ -270,6 +274,10 @@ export async function reportError(error, options = {}) {
 
     if (source === 'frontend' && isExpectedOfflineError(error, { isOnline: options.isOnline, category })) {
       return { sent: false, reason: 'offline' };
+    }
+
+    if (source === 'frontend' && category === 'sw' && SW_FETCH_ERR_REGEX.test(error?.message || String(error))) {
+      return { sent: false, reason: 'sw_fetch' };
     }
 
     const payload = buildErrorLogPayload(error, { ...options, source, category, user_agent: ua });

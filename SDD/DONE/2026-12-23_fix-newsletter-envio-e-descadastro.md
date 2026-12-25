@@ -1,7 +1,7 @@
 # [FIX] Newsletter: envio seguro contra falhas, descadastro em um clique e assinantes sem duplicidade
 
-> **Status:** Em revisão (implementada e publicada; falta rodar a migração de assinantes) · **Prioridade geral:** P0
-> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-23
+> **Status:** Concluída · **Prioridade geral:** P0
+> **Autor:** Claude Code · **Revisor:** Natanael Fernando Gatti Brentano · **Criada em:** 2026-12-23 · **Atualizada em:** 2026-12-24
 
 ## Detalhes da Atividade
 
@@ -70,6 +70,8 @@
 - A recusa permanente só é detectada quando o SMTP a informa na hora. Devoluções posteriores chegam por e-mail e não são processadas.
 - Ordem de publicação: `firebase deploy --only functions` junto com o site (o painel novo funciona com as duas versões) e depois `scripts/dedupe-subscribers.js --dry-run`.
 
+- Migração de assinantes (`dedupe-subscribers.js`) executada em 2026-12-24 pelo revisor.
+
 ## O que a atividade não inclui
 
 - Confirmação de inscrição por e-mail (double opt-in): motivo: está em `2026-12-23_fix-seguranca-escritas-anonimas.md`.
@@ -83,8 +85,8 @@
 
 | # | Dúvida | Responsável (PO/dev/design) | Bloqueante? | Resposta |
 |---|--------|-----------------------------|-------------|----------|
-| D01 | Há assinantes `active: false` sem `unsubscribed_at` em produção? Foram desativados por falha e devem ser reativados? | PO | Não | |
-| D02 | A versão das functions em produção é a mesma do repositório? | dev | Não | |
+| D01 | Há assinantes `active: false` sem `unsubscribed_at` em produção? Foram desativados por falha e devem ser reativados? | PO | Não | Há 26 (simulação de 2026-12-24), provavelmente desativados por falha de envio. Continuam inativos; reativar ainda não foi decidido. |
+| D02 | A versão das functions em produção é a mesma do repositório? | dev | Não | Sim, publicadas a partir da `main` em 2026-12-24. |
 
 ## Sugestões de casos de teste
 
